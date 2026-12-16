@@ -2,11 +2,15 @@
 // whether the point came from Google or from the screenshot itself.
 
 import type { LatLng } from "@/lib/geo/basics";
+import { encodeDigipin } from "@/lib/geo/digipin";
 
 export type ResultSource =
   | "screenshot_coordinates" // lat/lng printed in the screenshot
   | "screenshot_map_link" // pin inside a Google Maps link shown in the screenshot
   | "screenshot_plus_code" // Plus Code shown in the screenshot, decoded mathematically
+  | "screenshot_digipin" // India Post DIGIPIN shown in the screenshot or typed, decoded mathematically
+  | "delhivery"
+  | "mappls"
   | "google_geocoding"
   | "google_places"
   | "manual_adjustment";
@@ -15,6 +19,9 @@ export const SOURCE_LABEL: Record<ResultSource, string> = {
   screenshot_coordinates: "Coordinates shown in the screenshot",
   screenshot_map_link: "Pin from a Google Maps link in the screenshot",
   screenshot_plus_code: "Plus Code shown in the screenshot",
+  screenshot_digipin: "India Post DIGIPIN (decoded exactly)",
+  delhivery: "Delhivery Maps Geocoding",
+  mappls: "Mappls (MapmyIndia) Geocoding",
   google_geocoding: "Google Maps Geocoding API",
   google_places: "Google Maps Places API",
   manual_adjustment: "Manually adjusted on the map (unverified)",
@@ -46,6 +53,13 @@ export interface LocationResult {
   explanation: string[];
   /** For screenshot sources: the exact text the coordinates were read from. */
   readFrom?: string;
+  /** India Post DIGIPIN of this point (about a 4 m × 4 m cell), or null outside India. */
+  digipin: string | null;
+}
+
+/** Fill in the DIGIPIN for a result's point. */
+export function withDigipin<T extends Omit<LocationResult, "digipin"> & { digipin?: string | null }>(r: T): LocationResult {
+  return { ...r, digipin: encodeDigipin(r.location) } as LocationResult;
 }
 
 export const PRECISION_TEXT: Record<string, string> = {
@@ -55,6 +69,7 @@ export const PRECISION_TEXT: Record<string, string> = {
   APPROXIMATE: "Approximate: only the general area",
   PLACE: "Place listing: Google's pin for this business or place",
   SCREENSHOT: "As shown in the screenshot",
+  DIGIPIN: "DIGIPIN cell, about 4 m × 4 m",
   MANUAL: "Set by hand on the map",
 };
 
@@ -69,7 +84,7 @@ export function fromGeocoding(r: import("@/lib/google/client").GGeocodeResult, s
   if (lt === "GEOMETRIC_CENTER" || lt === "APPROXIMATE") {
     explanation.push("The point is a centre or approximate position, not a specific door. Confirm or move the marker.");
   }
-  return {
+  return withDigipin({
     source: "google_geocoding",
     location: r.geometry.location,
     formattedAddress: r.formatted_address,
@@ -83,7 +98,7 @@ export function fromGeocoding(r: import("@/lib/google/client").GGeocodeResult, s
     partialMatch: !!r.partial_match,
     evidence,
     explanation,
-  };
+  });
 }
 
 export function fromPlace(p: import("@/lib/google/client").GPlace, how: string, nameMatched: boolean | null): LocationResult | null {
@@ -98,7 +113,7 @@ export function fromPlace(p: import("@/lib/google/client").GPlace, how: string, 
     explanation.push("The place name does not clearly match your search. Check it is the right place.");
     evidence = "weak";
   }
-  return {
+  return withDigipin({
     source: "google_places",
     location: { lat: p.location.latitude, lng: p.location.longitude },
     formattedAddress: p.formattedAddress ?? null,
@@ -112,7 +127,77 @@ export function fromPlace(p: import("@/lib/google/client").GPlace, how: string, 
     partialMatch: false,
     evidence,
     explanation,
-  };
+  });
+}
+
+/** Delhivery reports its own error radius in metres; evidence follows it directly. */
+export function fromDelhivery(d: import("@/lib/providers/delhivery").DelhiveryGeocode, query: string): LocationResult {
+  const r = d.errorRadiusM;
+  const evidence: Evidence = r != null && r <= 50 ? "strong" : r != null && r <= 250 ? "moderate" : "weak";
+  const explanation = [
+    `Delhivery Maps placed “${query}” ${r != null ? `with an error radius of ${Math.round(r)} m` : "without an error radius"}. Delhivery's geocoder is trained on its own delivery history.`,
+  ];
+  if (evidence !== "strong") explanation.push("That radius covers more than one building. Confirm or move the marker.");
+  return withDigipin({
+    source: "delhivery",
+    location: { lat: d.lat, lng: d.lng },
+    formattedAddress: null,
+    name: null,
+    placeId: null,
+    resultType: r != null ? `ERROR_RADIUS_${Math.round(r)}M` : "NO_ERROR_RADIUS",
+    precision: r != null ? `Within about ${Math.round(r)} m (Delhivery's error radius)` : "Unknown (no error radius returned)",
+    types: [],
+    addressComponents: d.pincode ? [{ long: d.pincode, short: d.pincode, types: ["postal_code"] }] : [],
+    googleStatus: null,
+    partialMatch: false,
+    evidence,
+    explanation,
+  });
+}
+
+const MAPPLS_LEVEL_TEXT: Record<string, string> = {
+  houseNumber: "House number: Mappls matched the exact house",
+  houseName: "Building name: Mappls matched the building",
+  poi: "Place: Mappls matched a named place",
+  street: "Street: Mappls matched the road, not the house",
+  subSubLocality: "Neighbourhood only",
+  subLocality: "Area only",
+  locality: "Locality only",
+  village: "Village only",
+  subDistrict: "Sub-district only",
+  district: "District only",
+  city: "City only",
+  state: "State only",
+  pincode: "Postal code area only",
+};
+
+/** Mappls gives a match level and a confidence score. Returns null if Mappls sent no coordinates. */
+export function fromMappls(m: import("@/lib/providers/mappls").MapplsResult, query: string): LocationResult | null {
+  if (m.lat == null || m.lng == null) return null;
+  const level = m.geocodeLevel ?? "unknown";
+  let evidence: Evidence = ["houseNumber", "houseName", "poi"].includes(level) ? "strong" : level === "street" ? "moderate" : "weak";
+  const explanation = [
+    `Mappls matched “${query}” at ${level} level${m.confidenceScore != null ? ` with confidence score ${m.confidenceScore}` : ""}${m.eLoc ? ` (Mappls eLoc ${m.eLoc})` : ""}.`,
+  ];
+  if (m.confidenceScore != null && m.confidenceScore < 0.5 && evidence !== "weak") {
+    evidence = evidence === "strong" ? "moderate" : "weak";
+    explanation.push("Mappls' confidence score is low, so treat this match with care.");
+  }
+  return withDigipin({
+    source: "mappls",
+    location: { lat: m.lat, lng: m.lng },
+    formattedAddress: m.formattedAddress,
+    name: null,
+    placeId: m.eLoc,
+    resultType: level.toUpperCase(),
+    precision: MAPPLS_LEVEL_TEXT[level] ?? level,
+    types: [],
+    addressComponents: m.components,
+    googleStatus: null,
+    partialMatch: false,
+    evidence,
+    explanation,
+  });
 }
 
 /** Rough check that a Google place name appears in what the user typed or the screenshot showed. */

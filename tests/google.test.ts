@@ -29,12 +29,12 @@ const geo = (lt: string, partial = false, lat = 12.9, id = "g1") =>
 
 describe("ranking and evidence", () => {
   it("rooftop beats geometric centre; partial match is weak", () => {
-    const r = rankCandidates([geo("GEOMETRIC_CENTER", false, 12.91, "a"), geo("ROOFTOP", false, 12.92, "b")], null);
+    const r = rankCandidates([geo("GEOMETRIC_CENTER", false, 12.91, "a"), geo("ROOFTOP", false, 12.92, "b")]);
     expect(r[0].resultType).toBe("ROOFTOP");
     expect(geo("ROOFTOP", true).evidence).toBe("weak");
   });
   it("drops duplicates by place id", () => {
-    expect(rankCandidates([geo("ROOFTOP", false, 12.9, "same"), geo("APPROXIMATE", false, 12.95, "same")], null)).toHaveLength(1);
+    expect(rankCandidates([geo("ROOFTOP", false, 12.9, "same"), geo("APPROXIMATE", false, 12.95, "same")])).toHaveLength(1);
   });
   it("name matching", () => {
     expect(nameAppearsIn("Waleed Ventures", "waleed ventures 12E 4th cross")).toBe(true);

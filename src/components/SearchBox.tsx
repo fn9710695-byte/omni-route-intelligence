@@ -91,7 +91,7 @@ export const SearchBox = forwardRef<SearchHandle, Props>(function SearchBox({ bu
   return (
     <div className="relative">
       <label htmlFor="q" className="mb-1.5 block text-sm font-semibold">
-        Address, building, shop, landmark or postal code
+        Address, shop, landmark, postal code, DIGIPIN or map link
       </label>
       <div className="flex gap-2">
         <input

@@ -2,7 +2,17 @@
 
 Deliver • Earn • Grow
 
-Find coordinates from a typed address or an uploaded location screenshot. Uses **only Google Maps Platform** for geocoding, places and the map. Screenshot text is read by Tesseract OCR running inside the app, so no other provider or key is involved.
+Find coordinates from a typed address or an uploaded location screenshot.
+
+**Where coordinates come from:**
+- **Exact, with no service needed:** coordinates, Google Maps links, Plus Codes and **India Post DIGIPINs** that are typed or shown in a screenshot. These are decoded exactly.
+- **Geocoding services, all asked in parallel:**
+  - **Delhivery Maps** and **Mappls (MapmyIndia)**, the India specialists.
+  - **Google Maps Platform** as the backup. Google also powers autocomplete, business search and the map.
+  - Each answer is shown with its own evidence. Nothing is averaged.
+- **Customer share link (`/share`):** the customer taps once and sends their phone's exact GPS position and DIGIPIN.
+
+Screenshot text is read by Tesseract OCR running inside the app, so no extra service is needed for that.
 
 ## What it does
 
@@ -27,7 +37,35 @@ Find coordinates from a typed address or an uploaded location screenshot. Uses *
   - The HTTP status, Google's status and message, and the fix for each problem.
   - Keys are never shown, only their length and last four characters.
 
-## Keys: why there are two
+## Keys
+
+Add **at least one** geocoding key. More keys give more independent answers.
+
+| Variable | Service | Where to get it |
+|---|---|---|
+| `DELHIVERY_MAPS_API_KEY` | Delhivery Maps geocoding (tried first) | Delhivery Maps developer portal (delhivery.com/maps) |
+| `MAPPLS_ACCESS_TOKEN` | Mappls geocoding | Mappls console (about.mappls.com/api). Use a static access key that allows Geocoding. Don't restrict it to an IP, because Vercel's IPs change. |
+| `GOOGLE_MAPS_API_KEY` | Google Geocoding + Places (backup, autocomplete, business names) | Google Cloud console (see below) |
+| `NEXT_PUBLIC_GOOGLE_MAPS_BROWSER_KEY` | The map | Google Cloud console (see below) |
+
+**About Mappls coordinates:** the public Mappls REST docs show geocoding returning an `eLoc` place code and a match level, but no latitude/longitude, while Mappls' SDK docs do show coordinates. The app reads coordinates whenever Mappls includes them. If your plan doesn't include them, matches are listed as notes instead of being placed on the map, and `/diagnostics` shows **OK_BUT_NO_COORDINATES**. In that case, ask Mappls API support (apisupport@mappls.com) to enable coordinates.
+
+**How answers are ranked:** by each answer's own evidence. Strong evidence means:
+- a Google business listing whose name matches;
+- a Delhivery result with an error radius of 50 m or less;
+- a Mappls match at house-number, building or named-place level;
+- a Google ROOFTOP result.
+
+Ties go to Delhivery, then Mappls, then Google. No coordinates are ever averaged.
+
+## DIGIPIN
+
+DIGIPIN is India Post's national grid: a 10-character code names a cell about 4 m × 4 m anywhere in India.
+- `src/lib/geo/digipin.ts` is a port of India Post's official open-source code. The tests check it against the official implementation (Apache 2.0, included in `tests/reference`).
+- Every result shows its DIGIPIN.
+- Typing or uploading a DIGIPIN gives the exact cell. Both the continuous form (`4T396F42L7`) and the hyphenated form (`4T3-96F-42L7`) work.
+
+## Google keys: why there are two
 
 The spec asks for one Google Maps API key. That works for everything the **server** does. But the **map in the browser** has to load with a key that visitors can see. If it were the same key, anyone could copy it and use your Geocoding and Places quota. Google's own guidance is to use two keys from the **same Google Cloud project**:
 
@@ -65,32 +103,43 @@ Open http://localhost:3000, then http://localhost:3000/diagnostics to confirm ev
 
 1. Push this folder to a GitHub repository.
 2. On vercel.com, choose **Add New → Project** and import the repository. Next.js is detected automatically.
-3. Under **Environment Variables**, add `GOOGLE_MAPS_API_KEY`, `NEXT_PUBLIC_GOOGLE_MAPS_BROWSER_KEY` and, optionally, `NEXT_PUBLIC_GOOGLE_MAP_ID`.
+3. Under **Environment Variables**, add your keys: any of `DELHIVERY_MAPS_API_KEY`, `MAPPLS_ACCESS_TOKEN` and `GOOGLE_MAPS_API_KEY`, plus `NEXT_PUBLIC_GOOGLE_MAPS_BROWSER_KEY` for the map and, optionally, `NEXT_PUBLIC_GOOGLE_MAP_ID`.
 4. Click **Deploy**, then add `https://<your-app>.vercel.app/*` to the browser key's website restrictions.
 5. Open `/diagnostics` on the live site.
 
 `vercel.json` runs the server in Mumbai (`bom1`). The screenshot route allows up to 60 s. OCR usually takes about 1 s, plus up to a few seconds on a cold start.
 
+## Customer location link
+
+When a result isn't strong, the dashboard shows **Ask customer for exact location**. It sends the customer a WhatsApp message with a link to `/share` on your site. There:
+1. The customer taps **Share my location** and the browser asks their permission.
+2. The page waits for an accurate GPS fix (±20 m or better, up to 25 s).
+3. The customer sends back a Google Maps link and their DIGIPIN.
+
+Paste either into Search and you get the exact point. The page stores nothing.
+
 ## API routes
 
 | Route | Body | Does |
 |---|---|---|
-| `POST /api/geocode` | `{ address }` | Geocoding + Places text search, ranked candidates |
+| `POST /api/geocode` | `{ address }` | Exact decode of typed coordinates, links, Plus Codes and DIGIPINs; otherwise Delhivery + Mappls + Google in parallel, ranked by evidence |
 | `POST /api/reverse-geocode` | `{ lat, lng }` | Address(es) at a point |
 | `POST /api/analyze-screenshot` | multipart `image` | OCR → extraction → Google search |
 | `POST /api/places-search` | `{ action: "autocomplete" \| "details" \| "text", … }` | Places API (New) |
-| `GET /api/diagnostics` | none | Key status and live Google checks |
+| `GET /api/diagnostics` | none | Key status and live checks of Delhivery, Mappls and Google |
 
 Every route validates its input, enforces an 8 s timeout per Google call and a per-IP rate limit, and returns Google errors as errors, never as empty successes. Autocomplete is debounced (300 ms, 3+ characters) and grouped into billing sessions.
 
 ## Tests
 
-`npm test` runs 23 tests:
+`npm test` runs 45 tests, including:
 - Extraction of coordinates, links, Plus Codes, postal codes, place names and app detection.
 - Error explanations and result ranking.
+- DIGIPIN checked against India Post's official code.
+- Delhivery and Mappls handling, using their documented response formats.
 - **Real OCR on four sample screenshots** (GPS camera, Google Maps place card, shared map link, WhatsApp pin-only), run through the whole pipeline.
 
 ## What has and hasn't been tested
 
 - **Tested:** the build, every route without a key and with Google unreachable (clear errors, no fake results), upload validation, OCR and extraction, and the screens on phone and desktop.
-- **Not yet tested against Google:** live geocoding, places, autocomplete, reverse geocoding and map rendering. They need your key and internet access to Google. Open `/diagnostics` after adding your keys: it tests each one and names any missing Google Cloud setting.
+- **Not yet tested against the live services:** Delhivery, Mappls, Google geocoding, places, autocomplete, reverse geocoding and map rendering. They need your keys and internet access to those services. Open `/diagnostics` after adding your keys: it tests each service and names what to fix.

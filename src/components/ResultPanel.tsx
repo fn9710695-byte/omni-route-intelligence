@@ -3,15 +3,54 @@
 import Link from "next/link";
 import { useState } from "react";
 import type { GoogleErr, LocationResult, Outcome } from "@/lib/client/types";
+import { formatDigipin } from "@/lib/geo/digipin";
+import { SOURCE_LABEL } from "@/lib/result";
 
-const SOURCE_LABEL: Record<LocationResult["source"], string> = {
-  screenshot_coordinates: "Coordinates shown in the screenshot",
-  screenshot_map_link: "Pin from a Google Maps link in the screenshot",
-  screenshot_plus_code: "Plus Code shown in the screenshot",
-  google_geocoding: "Google Maps Geocoding API",
-  google_places: "Google Maps Places API",
-  manual_adjustment: "Manually adjusted on the map (unverified)",
+const SERVICE_BADGE: Partial<Record<LocationResult["source"], string>> = {
+  delhivery: "Delhivery Maps result",
+  mappls: "Mappls result",
+  google_geocoding: "Google Maps result",
+  google_places: "Google Maps result",
 };
+
+/** Message the rider sends the customer; the /share page captures the phone's GPS with permission. */
+export function AskCustomer() {
+  const [state, setState] = useState<string | null>(null);
+  const link = typeof window !== "undefined" ? `${window.location.origin}/share` : "/share";
+  const message = `Hi, I'm your delivery partner. Please open this link and tap "Share my location" so I can reach your door exactly: ${link}`;
+  return (
+    <div className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm">
+      <p className="font-semibold text-amber-900">Need the exact door?</p>
+      <p className="mt-0.5 text-amber-900">Ask the customer to share their phone&rsquo;s location. They get a link, tap once, and send back exact coordinates and a DIGIPIN.</p>
+      <div className="mt-2 grid grid-cols-2 gap-2">
+        <a
+          href={`https://wa.me/?text=${encodeURIComponent(message)}`}
+          target="_blank"
+          rel="noreferrer"
+          className="flex min-h-11 items-center justify-center rounded-xl bg-omni px-3 font-semibold text-white hover:bg-omni-dark"
+        >
+          Send on WhatsApp
+        </a>
+        <button
+          onClick={async () => {
+            try {
+              await navigator.clipboard.writeText(message);
+              setState("Copied");
+            } catch {
+              setState("Copy blocked");
+            }
+            setTimeout(() => setState(null), 1500);
+          }}
+          className="min-h-11 rounded-xl border border-neutral-300 bg-white px-3 font-semibold hover:border-omni"
+        >
+          {state ?? "Copy message"}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+
 
 const EVIDENCE: Record<LocationResult["evidence"], { text: string; cls: string }> = {
   strong: { text: "Strong evidence", cls: "bg-omni/10 text-omni-dark border-omni/30" },
@@ -41,7 +80,7 @@ export function GoogleErrors({ errors }: { errors: GoogleErr[] }) {
   const unique = errors.filter((e) => (seen.has(e.apiLabel + e.status) ? false : (seen.add(e.apiLabel + e.status), true)));
   return (
     <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm">
-      <p className="font-semibold text-red-800">Google returned an error</p>
+      <p className="font-semibold text-red-800">A map service returned an error</p>
       <ul className="mt-2 space-y-2">
         {unique.map((e, i) => (
           <li key={i}>
@@ -95,6 +134,8 @@ export function ResultPanel({ outcome, onPickAlternative, onSearchAnother, onUpl
             </p>
           </div>
         )}
+        <Notes items={outcome.notes} />
+        <AskCustomer />
         {outcome.screenshot && <ScreenshotDetails info={outcome.screenshot} />}
         {actions}
       </section>
@@ -106,13 +147,15 @@ export function ResultPanel({ outcome, onPickAlternative, onSearchAnother, onUpl
   const ev = EVIDENCE[r.evidence];
   const fromShot = r.source.startsWith("screenshot_");
   const manual = r.source === "manual_adjustment";
+  const exactLabel =
+    r.source === "screenshot_digipin" ? "DIGIPIN: exact cell" : outcome.kind === "screenshot" ? "Screenshot-provided coordinates" : "Coordinates you provided";
 
   return (
     <section className="space-y-4" aria-live="polite">
       <div className="rounded-2xl border border-neutral-200 p-4 shadow-sm">
         <div className="flex flex-wrap items-center gap-2">
           <span className={`rounded-full border px-2.5 py-1 text-xs font-semibold ${manual ? "border-amber-300 bg-amber-50 text-amber-800" : fromShot ? "border-black bg-black text-white" : "border-omni/30 bg-omni/10 text-omni-dark"}`}>
-            {manual ? "Manually adjusted · unverified" : fromShot ? "Screenshot-provided coordinates" : "Google Maps result"}
+            {manual ? "Manually adjusted · unverified" : fromShot ? exactLabel : (SERVICE_BADGE[r.source] ?? "Map service result")}
           </span>
           {!manual && <span className={`rounded-full border px-2.5 py-1 text-xs font-semibold ${ev.cls}`}>{ev.text}</span>}
         </div>
@@ -138,9 +181,20 @@ export function ResultPanel({ outcome, onPickAlternative, onSearchAnother, onUpl
             <dt className="text-neutral-500">Source of coordinates</dt>
             <dd className="font-medium">{SOURCE_LABEL[r.source]}</dd>
           </div>
+          <div className="col-span-2">
+            <dt className="text-neutral-500">India Post DIGIPIN</dt>
+            <dd className="flex items-center gap-2">
+              <span className="font-mono text-base font-semibold tracking-wide">{r.digipin ? formatDigipin(r.digipin) : "Outside India"}</span>
+              {r.digipin && (
+                <button onClick={() => copy("d", r.digipin!)} className="rounded-lg border border-neutral-300 px-2 py-1 text-xs font-semibold hover:border-omni">
+                  {done === "d" ? "Copied" : "Copy"}
+                </button>
+              )}
+            </dd>
+          </div>
           {r.readFrom && (
             <div className="col-span-2">
-              <dt className="text-neutral-500">Read from the screenshot</dt>
+              <dt className="text-neutral-500">{outcome.kind === "screenshot" ? "Read from the screenshot" : "Read from your text"}</dt>
               <dd className="break-all font-mono text-xs">{r.readFrom}</dd>
             </div>
           )}
@@ -150,10 +204,10 @@ export function ResultPanel({ outcome, onPickAlternative, onSearchAnother, onUpl
           </div>
           <div>
             <dt className="text-neutral-500">Google status</dt>
-            <dd className="font-medium">{r.googleStatus ?? "Not used for this point"}</dd>
+            <dd className="font-medium">{r.googleStatus ?? (r.source === "delhivery" || r.source === "mappls" ? "Not Google" : "Not used for this point")}</dd>
           </div>
           <div className="col-span-2">
-            <dt className="text-neutral-500">Google Maps place ID</dt>
+            <dt className="text-neutral-500">{r.source === "mappls" ? "Mappls eLoc" : "Google Maps place ID"}</dt>
             <dd className="break-all font-mono text-xs">{r.placeId ?? "Not available"}</dd>
           </div>
         </dl>
@@ -220,6 +274,8 @@ export function ResultPanel({ outcome, onPickAlternative, onSearchAnother, onUpl
         )}
       </div>
 
+      {!manual && r.evidence !== "strong" && <AskCustomer />}
+
       {outcome.alternatives.length > 0 && (
         <div className="rounded-2xl border border-neutral-200 p-4">
           <p className="font-semibold">Other matches</p>
@@ -232,7 +288,7 @@ export function ResultPanel({ outcome, onPickAlternative, onSearchAnother, onUpl
                   <span className="min-w-0">
                     <span className="block truncate font-medium">{a.name ?? a.formattedAddress}</span>
                     <span className="block text-xs text-neutral-500">
-                      {a.source === "google_places" ? "Places" : "Geocoding"} · {a.resultType}
+                      {SOURCE_LABEL[a.source]} · {a.resultType}
                       {a.partialMatch ? " · partial match" : ""}
                     </span>
                   </span>
@@ -243,10 +299,24 @@ export function ResultPanel({ outcome, onPickAlternative, onSearchAnother, onUpl
         </div>
       )}
 
+      <Notes items={outcome.notes} />
       <GoogleErrors errors={outcome.googleErrors} />
       {outcome.screenshot && <ScreenshotDetails info={outcome.screenshot} />}
       {actions}
     </section>
+  );
+}
+
+function Notes({ items }: { items?: string[] }) {
+  if (!items?.length) return null;
+  return (
+    <div className="space-y-2">
+      {items.map((n, i) => (
+        <p key={i} className="rounded-xl border border-neutral-200 bg-neutral-50 px-3 py-2 text-sm text-neutral-700">
+          {n}
+        </p>
+      ))}
+    </div>
   );
 }
 

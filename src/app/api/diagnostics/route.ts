@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { autocomplete, geocode, reverseGeocode, serverKey, textSearch } from "@/lib/google/client";
 import { API_LABEL, GoogleApiError, type GoogleApi } from "@/lib/google/errors";
 import { limited } from "@/lib/server/http";
+import { delhiveryGeocode, delhiveryKey } from "@/lib/providers/delhivery";
+import { mapplsGeocode, mapplsKey } from "@/lib/providers/mappls";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -41,14 +43,43 @@ export async function GET(req: Request) {
   if (tooMany) return tooMany;
   const key = serverKey();
   const browserKeySet = !!process.env.NEXT_PUBLIC_GOOGLE_MAPS_BROWSER_KEY?.trim();
-  if (!key) {
-    return NextResponse.json({ serverKey: null, browserKeySet, checks: [] as Check[], checkedAt: new Date().toISOString() });
+  const dKey = delhiveryKey();
+  const mKey = mapplsKey();
+  const jobs: Array<Promise<Check>> = [];
+  if (dKey) {
+    jobs.push(check("delhivery-geocode", async () => ((await delhiveryGeocode("MG Road, Bengaluru 560001")) ? "OK" : "NO_MATCH")));
   }
-  const checks = await Promise.all([
-    check("geocoding", async () => (await geocode("MG Road, Bengaluru")).status),
-    check("reverse-geocoding", async () => (await reverseGeocode({ lat: 12.9756, lng: 77.6066 })).status),
-    check("places-text-search", async () => ((await textSearch("Cubbon Park Bengaluru", null)).length ? "OK" : "ZERO_RESULTS")),
-    check("places-autocomplete", async () => ((await autocomplete("Koramangala", crypto.randomUUID(), null)).length ? "OK" : "ZERO_RESULTS")),
-  ]);
-  return NextResponse.json({ serverKey: keyHint(key), browserKeySet, checks, checkedAt: new Date().toISOString() });
+  if (mKey) {
+    jobs.push(
+      check("mappls-geocode", async () => {
+        const r = await mapplsGeocode("MG Road, Bengaluru 560001", 1);
+        if (!r?.length) return "NO_MATCH";
+        // Coordinates matter: without them a Mappls match can't be placed on the map.
+        return r[0].lat != null ? "OK" : "OK_BUT_NO_COORDINATES";
+      }),
+    );
+  }
+  if (key) {
+    jobs.push(
+      check("geocoding", async () => (await geocode("MG Road, Bengaluru")).status),
+      check("reverse-geocoding", async () => (await reverseGeocode({ lat: 12.9756, lng: 77.6066 })).status),
+      check("places-text-search", async () => ((await textSearch("Cubbon Park Bengaluru", null)).length ? "OK" : "ZERO_RESULTS")),
+      check("places-autocomplete", async () => ((await autocomplete("Koramangala", crypto.randomUUID(), null)).length ? "OK" : "ZERO_RESULTS")),
+    );
+  }
+  const checks = await Promise.all(jobs);
+  for (const c of checks) {
+    if (c.status === "OK_BUT_NO_COORDINATES") {
+      c.ok = false;
+      c.hint = "Mappls answers, but its geocoding responses have no latitude/longitude for this key, so its matches can't be placed on the map. Ask Mappls API support (apisupport@mappls.com) to include coordinates.";
+    }
+  }
+  return NextResponse.json({
+    serverKey: keyHint(key),
+    delhivery: dKey ? keyHint(dKey) : null,
+    mappls: mKey ? keyHint(mKey) : null,
+    browserKeySet,
+    checks,
+    checkedAt: new Date().toISOString(),
+  });
 }

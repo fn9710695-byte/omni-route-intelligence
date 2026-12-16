@@ -24,6 +24,7 @@ export interface Outcome {
   primary: LocationResult | null;
   alternatives: LocationResult[];
   googleErrors: GoogleErr[];
+  notes?: string[];
   screenshot?: ScreenshotInfo;
   status: string;
   /** What the user searched or uploaded, for the empty/no-result message. */

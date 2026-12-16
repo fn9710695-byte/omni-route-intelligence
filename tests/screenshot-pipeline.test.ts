@@ -21,7 +21,10 @@ describe("screenshot pipeline (real OCR, no Google key)", () => {
     expect(a.primary?.location).toEqual({ lat: 12.935215, lng: 77.624512 });
     expect(a.primary?.googleStatus).toBeNull();
     expect(a.primary?.formattedAddress).toBeNull();
-    expect(a.googleErrors[0]?.status).toBe("MISSING_KEY");
+    expect(a.primary?.digipin).toMatch(/^[23456789CJKLMPFT]{10}$/);
+    // A missing Google key only means no address is added; the exact point stands.
+    expect(a.googleErrors).toEqual([]);
+    expect(a.steps.join(" ")).toMatch(/No address added/);
   });
 
   it("map link in screenshot → pin from the link", async () => {
@@ -39,6 +42,7 @@ describe("screenshot pipeline (real OCR, no Google key)", () => {
     expect(a.queries[0]).toContain("560029");
     expect(a.primary).toBeNull();
     expect(a.googleErrors.map((e) => e.status)).toContain("MISSING_KEY");
+    expect(a.googleErrors[0].hint).toMatch(/DELHIVERY_MAPS_API_KEY, MAPPLS_ACCESS_TOKEN or GOOGLE_MAPS_API_KEY/);
   });
 
   it("pin-only WhatsApp screen → no pretend location, clear warning", async () => {

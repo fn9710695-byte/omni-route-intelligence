@@ -1,6 +1,7 @@
 // Pulls location clues out of OCR text from a screenshot. Pure functions, unit-tested.
 
 import { findMapLinks, parseCoordinates, type ParsedCoordinate } from "@/lib/geo/coords";
+import { findDigipins } from "@/lib/geo/digipin";
 import * as plus from "@/lib/geo/pluscode";
 
 export interface Extracted {
@@ -8,6 +9,8 @@ export interface Extracted {
   mapLinks: string[];
   shortMapLinks: string[];
   plusCodes: { full: string[]; short: string[] };
+  /** India Post DIGIPINs found in the text (normalised, 10 characters). */
+  digipins: string[];
   postalCodes: string[];
   placeName: string | null;
   addressLines: string[];
@@ -73,9 +76,11 @@ export function extractFromText(text: string): Extracted {
     short: [...new Set(codes.filter((c) => plus.isShortCode(c)))],
   };
 
+  const digipins = findDigipins(t);
+
   const postalCodes = [...new Set([...t.matchAll(POSTAL)].map((m) => m[0].replace(/\s/g, "")))];
 
-  const lines = cleanLines(t).filter((l) => !/https?:\/\//i.test(l) && !/[23456789CFGHJMPQRVWX]{4,8}\+/i.test(l) && !/\d{1,3}\.\d{4,}/.test(l));
+  const lines = cleanLines(t).filter((l) => !/https?:\/\//i.test(l) && !/[23456789CFGHJMPQRVWX]{4,8}\+/i.test(l) && !/\d{1,3}\.\d{4,}/.test(l) && !/digi\s?pin/i.test(l) && !findDigipins(l).length);
   const isAddressy = (l: string) => ADDRESS_WORDS.test(l) || /\b[1-9]\d{5}\b/.test(l) || (l.match(/,/g)?.length ?? 0) >= 2;
   const firstAddr = lines.findIndex(isAddressy);
   const addressLines: string[] = [];
@@ -106,6 +111,7 @@ export function extractFromText(text: string): Extracted {
     mapLinks,
     shortMapLinks,
     plusCodes,
+    digipins,
     postalCodes,
     placeName,
     addressLines,

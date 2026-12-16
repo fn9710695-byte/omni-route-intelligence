@@ -7,6 +7,7 @@ import { ResultPanel } from "@/components/ResultPanel";
 import { SearchBox, type SearchHandle } from "@/components/SearchBox";
 import { UploadBox, type UploadHandle } from "@/components/UploadBox";
 import type { LatLng } from "@/lib/geo/basics";
+import { encodeDigipin } from "@/lib/geo/digipin";
 import { postJson, type GoogleErr, type LocationResult, type Outcome } from "@/lib/client/types";
 
 const MapPanel = dynamic(() => import("@/components/MapPanel").then((m) => m.MapPanel), { ssr: false });
@@ -32,8 +33,16 @@ export default function Home() {
     setError(null);
     setProgress("Searching Google Maps…");
     try {
-      const r = await postJson<{ primary: LocationResult | null; alternatives: LocationResult[]; googleErrors: GoogleErr[]; status: string }>("/api/geocode", { address: text });
-      setOutcome({ kind: "search", label: text, ...r });
+      const r = await postJson<{
+        primary: LocationResult | null;
+        alternatives: LocationResult[];
+        googleErrors: GoogleErr[];
+        notes: string[];
+        warnings: string[];
+        steps: string[];
+        status: string;
+      }>("/api/geocode", { address: text });
+      setOutcome({ kind: "search", label: text, primary: r.primary, alternatives: r.alternatives, googleErrors: r.googleErrors, notes: [...r.warnings, ...r.notes], status: r.status });
     } catch (e) {
       setOutcome(null);
       fail(e);
@@ -61,6 +70,7 @@ export default function Home() {
         primary: j.primary,
         alternatives: j.alternatives ?? [],
         googleErrors: j.googleErrors ?? [],
+        notes: j.notes ?? [],
         status: j.status,
         screenshot: {
           ocrText: j.ocrText,
@@ -98,6 +108,7 @@ export default function Home() {
               name: null,
               partialMatch: false,
               readFrom: undefined,
+              digipin: encodeDigipin(p),
               explanation: ["You moved the marker by hand. These coordinates are manually adjusted and unverified."],
               formattedAddress: null,
               addressComponents: [],
