@@ -53,7 +53,7 @@ export function normalizeLocationIq(r: Record<string, any>): LocationIqResult | 
     formatted: name,
     main: r.display_place ?? (name ? name.split(",")[0] : null),
     secondary: r.display_address ?? (name ? name.split(",").slice(1).join(",").trim() : null),
-    osmClass: String(r.class ?? "unknown"),
+    osmClass: String(r.class ?? r.category ?? "unknown"), // Nominatim's jsonv2 calls it "category"
     osmType: String(r.type ?? "unknown"),
     placeId: r.place_id != null ? String(r.place_id) : null,
     hasHouseNumber: typeof a.house_number === "string" && a.house_number.trim() !== "",

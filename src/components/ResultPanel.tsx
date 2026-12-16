@@ -12,6 +12,9 @@ const SERVICE_BADGE: Partial<Record<LocationResult["source"], string>> = {
   geoapify: "Geoapify result",
   ola_maps: "Ola Maps result",
   locationiq: "LocationIQ result",
+  tomtom: "TomTom result",
+  opencage: "OpenCage result",
+  nominatim: "OpenStreetMap result",
   google_geocoding: "Google Maps result",
   google_places: "Google Maps result",
 };
@@ -261,6 +264,23 @@ export function ResultPanel({ outcome, onPickAlternative, onSearchAnother, onUpl
           </p>
         )}
 
+        {r.source === "nominatim" && (
+          <p className="mt-3 text-xs text-neutral-500">
+            Search by OpenStreetMap Nominatim · Data ©{" "}
+            <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer" className="underline">
+              OpenStreetMap contributors
+            </a>
+          </p>
+        )}
+        {r.source === "opencage" && (
+          <p className="mt-3 text-xs text-neutral-500">
+            Geocoding by{" "}
+            <a href="https://opencagedata.com/" target="_blank" rel="noreferrer" className="underline">
+              OpenCage
+            </a>{" "}
+            · Data © OpenStreetMap contributors and others
+          </p>
+        )}
         {r.source === "locationiq" && (
           <p className="mt-3 text-xs text-neutral-500">
             <a href="https://locationiq.com/" target="_blank" rel="noreferrer" className="underline">

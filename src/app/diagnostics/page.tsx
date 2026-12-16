@@ -24,6 +24,9 @@ interface Diag {
   geoapify: KeyHint;
   ola?: KeyHint;
   locationiq?: KeyHint;
+  tomtom?: KeyHint;
+  opencage?: KeyHint;
+  nominatim?: boolean;
   browserKeySet: boolean;
   checks: Check[];
   checkedAt: string;
@@ -93,7 +96,7 @@ export default function Diagnostics() {
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
             <h1 className="text-2xl font-extrabold tracking-tight">API diagnostics</h1>
-            <p className="text-sm text-neutral-600">Live checks against Delhivery, Ola Maps, Geoapify, LocationIQ, Mappls and Google Maps Platform with your configured keys. Keys are never shown in full.</p>
+            <p className="text-sm text-neutral-600">Live checks against every service you've set up with your configured keys. Keys are never shown in full.</p>
           </div>
           <div className="flex flex-wrap gap-2">
             <button onClick={() => run(false)} disabled={loading} className="min-h-11 rounded-xl bg-omni px-4 font-semibold text-white disabled:opacity-50">
@@ -124,18 +127,31 @@ export default function Diagnostics() {
           <Row label="LocationIQ (LOCATIONIQ_API_KEY), optional" ok={diag ? (diag.locationiq ? true : null) : null}>
             {!diag ? "Checking…" : diag.locationiq ? `Configured: ${diag.locationiq.length} characters, ending in “${diag.locationiq.endsWith}”.` : "Not set. Add an access token from my.locationiq.com (5,000 free requests a day)."}
           </Row>
+          <Row label="TomTom (TOMTOM_API_KEY), optional" ok={diag ? (diag.tomtom ? true : null) : null}>
+            {!diag ? "Checking…" : diag.tomtom ? `Configured: ${diag.tomtom.length} characters, ending in “${diag.tomtom.endsWith}”.` : "Not set. Add a key from developer.tomtom.com (20,000 free geocoding requests a month)."}
+          </Row>
+          <Row label="OpenCage (OPENCAGE_API_KEY), optional" ok={diag ? (diag.opencage ? true : null) : null}>
+            {!diag ? "Checking…" : diag.opencage ? `Configured: ${diag.opencage.length} characters, ending in “${diag.opencage.endsWith}”. The free trial is for testing only.` : "Not set. Add a key from opencagedata.com (2,500 free requests a day, testing only)."}
+          </Row>
+          <Row label="OpenStreetMap Nominatim (NOMINATIM_ENABLED), optional" ok={diag ? (diag.nominatim ? true : null) : null}>
+            {!diag
+              ? "Checking…"
+              : diag.nominatim
+                ? "On. Used only when no other service finds a match, one request a second at most, never for suggestions."
+                : "Off. Set NOMINATIM_ENABLED=1 to use it as a last resort. Read its rules first: operations.osmfoundation.org/policies/nominatim"}
+          </Row>
           <Row label="Geoapify (GEOAPIFY_API_KEY), optional" ok={diag ? (diag.geoapify ? true : null) : null}>
             {!diag ? "Checking…" : diag.geoapify ? `Configured: ${diag.geoapify.length} characters, ending in “${diag.geoapify.endsWith}”.` : "Not set. Add a key from myprojects.geoapify.com to use Geoapify."}
           </Row>
           <Row label="Mappls (MAPPLS_ACCESS_TOKEN), optional" ok={diag ? (diag.mappls ? true : null) : null}>
             {!diag ? "Checking…" : diag.mappls ? `Configured: ${diag.mappls.length} characters, ending in “${diag.mappls.endsWith}”.` : "Not set. Add a static access key from the Mappls console to use Mappls."}
           </Row>
-          <Row label="Google server key (GOOGLE_MAPS_API_KEY), optional" ok={diag ? (diag.serverKey ? true : diag.delhivery || diag.mappls || diag.geoapify || diag.ola || diag.locationiq ? null : false) : null}>
+          <Row label="Google server key (GOOGLE_MAPS_API_KEY), optional" ok={diag ? (diag.serverKey ? true : diag.delhivery || diag.mappls || diag.geoapify || diag.ola || diag.locationiq || diag.tomtom || diag.opencage ? null : false) : null}>
             {!diag
               ? "Checking…"
               : diag.serverKey
                 ? `Configured: ${diag.serverKey.length} characters, ending in “${diag.serverKey.endsWith}”.${diag.serverKey.looksLikeGoogleKey ? "" : " It doesn't look like a Google API key (they start with AIza and are 39 characters)."}`
-                : diag.delhivery || diag.mappls || diag.geoapify || diag.ola || diag.locationiq
+                : diag.delhivery || diag.mappls || diag.geoapify || diag.ola || diag.locationiq || diag.tomtom || diag.opencage
                   ? "Not set, and not needed: your other services handle search, suggestions and addresses."
                   : "Not set. Add GOOGLE_MAPS_API_KEY (or a Delhivery or Mappls key) in Vercel → Settings → Environment Variables, then redeploy."}
           </Row>
@@ -183,6 +199,9 @@ export default function Diagnostics() {
               ["Geoapify HTTP 401/403", "The Geoapify key is wrong or restricted. Copy it from myprojects.geoapify.com → API Keys into GEOAPIFY_API_KEY, without website or IP restrictions."],
               ["Ola Maps HTTP 401/403", "The Ola Maps key is wrong or restricted. Copy the API Key (not the client ID or secret) from maps.olakrutrim.com → Credentials into OLA_MAPS_API_KEY."],
               ["LocationIQ HTTP 401", "The LocationIQ token is wrong, or not active until you confirm your email. Copy it from my.locationiq.com → Access Tokens into LOCATIONIQ_API_KEY."],
+              ["TomTom HTTP 403", "The TomTom key is wrong, or the Search API isn't enabled for it. Check developer.tomtom.com → Dashboard → Keys."],
+              ["OpenCage HTTP 402", "OpenCage's free 2,500 daily requests are used up. It resets at midnight UTC."],
+              ["Nominatim HTTP 403/429", "OpenStreetMap's free server limited this app. Turn NOMINATIM_ENABLED off and rely on your keyed services."],
               ["LocationIQ HTTP 429", "The free plan's limit was hit: 2 requests a second, or 5,000 a day."],
               ["Geoapify HTTP 429", "The free plan's 3,000 daily credits (5 per second) are used up. Wait until tomorrow or upgrade."],
               ["Mappls: no coordinates", "Mappls' geocoding may return a match (eLoc) without latitude/longitude, depending on the plan. Ask Mappls API support to include coordinates."],

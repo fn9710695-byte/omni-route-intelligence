@@ -6,8 +6,24 @@ import { delhiveryGeocode, delhiveryKey } from "@/lib/providers/delhivery";
 import { geoapifyKey, geoapifySearch } from "@/lib/providers/geoapify";
 import { locationiqKey, locationiqSearch } from "@/lib/providers/locationiq";
 import { mapplsGeocode, mapplsKey } from "@/lib/providers/mappls";
+import { nominatimEnabled, nominatimSearch } from "@/lib/providers/nominatim";
 import { olaGeocode, olaKey } from "@/lib/providers/olamaps";
-import { fromDelhivery, fromGeoapify, fromGeocoding, fromLocationIq, fromMappls, fromOla, fromPlace, nameAppearsIn, type LocationResult } from "@/lib/result";
+import { opencageGeocode, opencageKey } from "@/lib/providers/opencage";
+import { tomtomGeocode, tomtomKey } from "@/lib/providers/tomtom";
+import {
+  fromDelhivery,
+  fromGeoapify,
+  fromGeocoding,
+  fromLocationIq,
+  fromMappls,
+  fromNominatim,
+  fromOla,
+  fromOpenCage,
+  fromPlace,
+  fromTomTom,
+  nameAppearsIn,
+  type LocationResult,
+} from "@/lib/result";
 
 export type ApiErr = ReturnType<GoogleApiError["toJSON"]>;
 
@@ -27,6 +43,9 @@ export function configuredServices() {
     ola: !!olaKey(),
     geoapify: !!geoapifyKey(),
     locationiq: !!locationiqKey(),
+    tomtom: !!tomtomKey(),
+    opencage: !!opencageKey(),
+    nominatim: nominatimEnabled(),
     mappls: !!mapplsKey(),
     google: !!serverKey(),
   };
@@ -83,6 +102,32 @@ export async function searchAll(query: string, bias: LatLng | null, placeName: s
           const rs = list ?? [];
           steps.push(`LocationIQ returned ${rs.length} match(es).`);
           for (const g of rs) candidates.push(fromLocationIq(g, query));
+        },
+        keep,
+      ),
+    );
+  }
+  if (svc.tomtom) {
+    asked.push("TomTom");
+    jobs.push(
+      tomtomGeocode(query, bias).then(
+        (list) => {
+          const rs = list ?? [];
+          steps.push(`TomTom returned ${rs.length} match(es).`);
+          for (const g of rs) candidates.push(fromTomTom(g, query));
+        },
+        keep,
+      ),
+    );
+  }
+  if (svc.opencage) {
+    asked.push("OpenCage");
+    jobs.push(
+      opencageGeocode(query, bias).then(
+        (list) => {
+          const rs = list ?? [];
+          steps.push(`OpenCage returned ${rs.length} match(es).`);
+          for (const g of rs) candidates.push(fromOpenCage(g, query));
         },
         keep,
       ),
@@ -145,6 +190,18 @@ export async function searchAll(query: string, bias: LatLng | null, placeName: s
       ),
     );
   }
+  await Promise.all(jobs);
+  // Nominatim's public server allows only light use, so it is asked only when nothing else found a match.
+  if (svc.nominatim && !candidates.length) {
+    asked.push("OpenStreetMap Nominatim");
+    try {
+      const rs = (await nominatimSearch(query)) ?? [];
+      steps.push(`OpenStreetMap Nominatim returned ${rs.length} match(es).`);
+      for (const g of rs) candidates.push(fromNominatim(g, query));
+    } catch (e) {
+      keep(e);
+    }
+  }
   if (!asked.length) {
     errors.push(
       new GoogleApiError(
@@ -152,11 +209,10 @@ export async function searchAll(query: string, bias: LatLng | null, placeName: s
         "MISSING_KEY",
         "No geocoding service is configured",
         null,
-        "Add at least one key: OLA_MAPS_API_KEY, LOCATIONIQ_API_KEY, GEOAPIFY_API_KEY, DELHIVERY_MAPS_API_KEY, MAPPLS_ACCESS_TOKEN or GOOGLE_MAPS_API_KEY (Render → Environment), then redeploy.",
+        "Add at least one key: OLA_MAPS_API_KEY, LOCATIONIQ_API_KEY, GEOAPIFY_API_KEY, TOMTOM_API_KEY, OPENCAGE_API_KEY, DELHIVERY_MAPS_API_KEY, MAPPLS_ACCESS_TOKEN or GOOGLE_MAPS_API_KEY (Render → Environment), then redeploy.",
       ).toJSON(),
     );
   }
-  await Promise.all(jobs);
   return { candidates: rankCandidates(candidates), errors, notes, steps, asked };
 }
 
@@ -171,8 +227,11 @@ const SOURCE_RANK: Record<string, number> = {
   ola_maps: 2,
   mappls: 3,
   geoapify: 4,
-  locationiq: 5,
-  google_geocoding: 6,
+  tomtom: 5,
+  locationiq: 6,
+  opencage: 7,
+  nominatim: 8,
+  google_geocoding: 9,
 };
 
 /**

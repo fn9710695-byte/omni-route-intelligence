@@ -14,6 +14,9 @@ export type ResultSource =
   | "geoapify"
   | "ola_maps"
   | "locationiq"
+  | "tomtom"
+  | "opencage"
+  | "nominatim"
   | "google_geocoding"
   | "google_places"
   | "manual_adjustment";
@@ -28,6 +31,9 @@ export const SOURCE_LABEL: Record<ResultSource, string> = {
   geoapify: "Geoapify Geocoding (OpenStreetMap data)",
   ola_maps: "Ola Maps Geocoding",
   locationiq: "LocationIQ Geocoding (OpenStreetMap data)",
+  tomtom: "TomTom Geocoding",
+  opencage: "OpenCage Geocoding (open data)",
+  nominatim: "OpenStreetMap Nominatim",
   google_geocoding: "Google Maps Geocoding API",
   google_places: "Google Maps Places API",
   manual_adjustment: "Manually adjusted on the map (unverified)",
@@ -299,4 +305,64 @@ export function fromLocationIq(g: import("@/lib/providers/locationiq").LocationI
     evidence,
     explanation,
   });
+}
+
+/** TomTom: a point address with a near-perfect text match counts as strong; streets and areas are weak. */
+export function fromTomTom(g: import("@/lib/providers/tomtom").TomTomResult, query: string): LocationResult {
+  const t = g.type;
+  const score = g.matchScore ?? 0;
+  const isDoor = t === "Point Address" || t === "POI";
+  const evidence: Evidence = isDoor && score >= 0.9 ? "strong" : isDoor || (t === "Street" && score >= 0.9) ? "moderate" : "weak";
+  const explanation = [`TomTom matched “${query}” as a ${t}${g.matchScore != null ? ` with match score ${g.matchScore.toFixed(2)}` : ""}.`];
+  if (evidence !== "strong") explanation.push("This is not a matched door. Confirm or move the marker.");
+  return withDigipin({
+    source: "tomtom",
+    location: { lat: g.lat, lng: g.lon },
+    formattedAddress: g.formatted,
+    name: t === "POI" ? g.main : null,
+    placeId: g.id ? `tt:${g.id}` : null,
+    resultType: t.toUpperCase().replace(/ /g, "_"),
+    precision: t === "Point Address" ? "Point address: TomTom matched the building's address" : t === "POI" ? "Place: TomTom's point for this business or place" : `${t}: not a specific door`,
+    types: [t],
+    addressComponents: g.components,
+    googleStatus: null,
+    partialMatch: score > 0 && score < 0.8,
+    evidence,
+    explanation,
+  });
+}
+
+/** OpenCage: open data; its confidence measures area size, so a house-level match is at most moderate. */
+export function fromOpenCage(g: import("@/lib/providers/opencage").OpenCageResult, query: string): LocationResult {
+  const isPlace = g.hasHouseNumber || g.type === "building";
+  const evidence: Evidence = isPlace ? "moderate" : "weak";
+  return withDigipin({
+    source: "opencage",
+    location: { lat: g.lat, lng: g.lon },
+    formattedAddress: g.formatted,
+    name: null,
+    placeId: null,
+    resultType: g.type.toUpperCase(),
+    precision: isPlace ? "Building or house number (open data)" : `Area or street: ${g.type.replace("_", " ")}`,
+    types: [g.type],
+    addressComponents: g.components,
+    googleStatus: null,
+    partialMatch: false,
+    evidence,
+    explanation: [
+      `OpenCage matched “${query}” as ${g.type.replace("_", " ")}${g.confidence != null ? ` (confidence ${g.confidence}/10, which describes how small the matched area is, not whether it's right)` : ""}.`,
+      "OpenCage uses open data, which often lacks Indian house numbers. Confirm or move the marker.",
+    ],
+  });
+}
+
+/** Nominatim: same OpenStreetMap data and shape as LocationIQ; labelled separately. */
+export function fromNominatim(g: import("@/lib/providers/locationiq").LocationIqResult, query: string): LocationResult {
+  const r = fromLocationIq(g, query);
+  return {
+    ...r,
+    source: "nominatim",
+    placeId: g.placeId ? `osm:${g.placeId}` : null,
+    explanation: [`OpenStreetMap Nominatim matched “${query}” as ${g.osmClass}/${g.osmType}. It was asked only because no other service found a match.`, r.explanation[1]],
+  };
 }

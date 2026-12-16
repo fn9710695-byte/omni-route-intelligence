@@ -75,7 +75,7 @@ export const SearchBox = forwardRef<SearchHandle, Props>(function SearchBox({ bu
     setText(label);
     setItems([]);
     // A Delhivery suggestion without a point: look the text up instead.
-    if (/^(dl|ol|ga|lq):/.test(s.placeId) && !s.location) {
+    if (/^(dl|ol|ga|lq|tt):/.test(s.placeId) && !s.location) {
       onSearch(label);
       return;
     }
@@ -87,7 +87,7 @@ export const SearchBox = forwardRef<SearchHandle, Props>(function SearchBox({ bu
               main: s.main,
               secondary: s.secondary,
               type: s.type,
-              provider: ({ dl: "Delhivery", ol: "Ola Maps", ga: "Geoapify", lq: "LocationIQ" } as Record<string, string>)[s.placeId.slice(0, 2)] ?? "Delhivery",
+              provider: ({ dl: "Delhivery", ol: "Ola Maps", ga: "Geoapify", lq: "LocationIQ", tt: "TomTom" } as Record<string, string>)[s.placeId.slice(0, 2)] ?? "Delhivery",
               lat: s.location.lat,
               lng: s.location.lng,
             })

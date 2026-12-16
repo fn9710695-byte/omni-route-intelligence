@@ -6,7 +6,10 @@ import { delhiveryAutosuggest, delhiveryGeocode, delhiveryKey, delhiveryReverse 
 import { mapplsGeocode, mapplsKey } from "@/lib/providers/mappls";
 import { geoapifyAutocomplete, geoapifyKey, geoapifyReverse, geoapifySearch } from "@/lib/providers/geoapify";
 import { locationiqAutocomplete, locationiqKey, locationiqReverse, locationiqSearch } from "@/lib/providers/locationiq";
+import { nominatimEnabled, nominatimSearch } from "@/lib/providers/nominatim";
 import { olaAutocomplete, olaGeocode, olaKey, olaReverse } from "@/lib/providers/olamaps";
+import { opencageGeocode, opencageKey } from "@/lib/providers/opencage";
+import { tomtomAutocomplete, tomtomGeocode, tomtomKey, tomtomReverse } from "@/lib/providers/tomtom";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -61,6 +64,19 @@ export async function GET(req: Request) {
       check("ola-autocomplete", async () => ((await olaAutocomplete("Koramangala", null))?.length ? "OK" : "ZERO_RESULTS")),
     );
   }
+  const ttKey = tomtomKey();
+  const ocKey = opencageKey();
+  const nom = nominatimEnabled();
+  if (ttKey) {
+    jobs.push(
+      check("tomtom-geocode", async () => ((await tomtomGeocode("MG Road, Bengaluru 560001", null))?.length ? "OK" : "ZERO_RESULTS")),
+      check("tomtom-reverse", async () => ((await tomtomReverse(12.9756, 77.6066))?.length ? "OK" : "ZERO_RESULTS")),
+      check("tomtom-autocomplete", async () => ((await tomtomAutocomplete("Koramangala", null))?.length ? "OK" : "ZERO_RESULTS")),
+    );
+  }
+  // OpenCage's trial allows 1 request a second and Nominatim's server 1 a second: one check each.
+  if (ocKey) jobs.push(check("opencage-geocode", async () => ((await opencageGeocode("MG Road, Bengaluru 560001", null))?.length ? "OK" : "ZERO_RESULTS")));
+  if (nom) jobs.push(check("nominatim-geocode", async () => ((await nominatimSearch("MG Road, Bengaluru"))?.length ? "OK" : "ZERO_RESULTS")));
   if (lqKey) {
     // LocationIQ's free plan allows 2 requests a second, so these three run one after another.
     jobs.push(
@@ -123,6 +139,9 @@ export async function GET(req: Request) {
     geoapify: gaKey ? keyHint(gaKey) : null,
     ola: olKey ? keyHint(olKey) : null,
     locationiq: lqKey ? keyHint(lqKey) : null,
+    tomtom: ttKey ? keyHint(ttKey) : null,
+    opencage: ocKey ? keyHint(ocKey) : null,
+    nominatim: nom,
     browserKeySet,
     fullDelhiveryCheck: full,
     checks,

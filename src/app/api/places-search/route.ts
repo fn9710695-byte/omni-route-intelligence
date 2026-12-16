@@ -6,6 +6,7 @@ import { delhiveryAutosuggest, delhiveryKey } from "@/lib/providers/delhivery";
 import { geoapifyAutocomplete, geoapifyKey } from "@/lib/providers/geoapify";
 import { locationiqAutocomplete, locationiqKey } from "@/lib/providers/locationiq";
 import { olaAutocomplete, olaKey } from "@/lib/providers/olamaps";
+import { tomtomAutocomplete, tomtomKey } from "@/lib/providers/tomtom";
 import { fromPlace, nameAppearsIn, withDigipin } from "@/lib/result";
 import { badRequest, googleFailure, limited } from "@/lib/server/http";
 
@@ -22,7 +23,7 @@ const Body = z.discriminatedUnion("action", [
     main: z.string().max(200),
     secondary: z.string().max(300),
     type: z.string().max(40).optional(),
-    provider: z.enum(["Delhivery", "Ola Maps", "Geoapify", "LocationIQ"]).optional(),
+    provider: z.enum(["Delhivery", "Ola Maps", "Geoapify", "LocationIQ", "TomTom"]).optional(),
     lat: z.number().min(-90).max(90),
     lng: z.number().min(-180).max(180),
   }),
@@ -56,6 +57,13 @@ export async function POST(req: Request) {
           async () =>
             (await locationiqAutocomplete(b.input, bias))?.map((g, i) => ({ placeId: `lq:${g.placeId ?? i}`, main: g.main ?? g.formatted ?? "", secondary: g.secondary ?? "", location: { lat: g.lat, lng: g.lon }, type: g.osmType })) ?? null,
         ]);
+      // TomTom's fuzzy search with typeahead. (Nominatim is never used here: its rules forbid autocomplete.)
+      if (tomtomKey())
+        chain.push([
+          "TomTom",
+          async () =>
+            (await tomtomAutocomplete(b.input, bias))?.map((g, i) => ({ placeId: `tt:${g.id ?? i}`, main: g.main ?? g.formatted ?? "", secondary: g.secondary ?? "", location: { lat: g.lat, lng: g.lon }, type: g.type })) ?? null,
+        ]);
       let lastErr: unknown = null;
       for (const [provider, run] of chain) {
         try {
@@ -76,11 +84,11 @@ export async function POST(req: Request) {
     }
     if (b.action === "pick") {
       const provider = b.provider ?? "Delhivery";
-      const isPlace = ["building", "poi", "landmark", "amenity", "amenity_name", "establishment", "point_of_interest", "house"].includes((b.type ?? "").toLowerCase());
+      const isPlace = ["building", "poi", "landmark", "amenity", "amenity_name", "establishment", "point_of_interest", "house", "poi", "point address"].includes((b.type ?? "").toLowerCase());
       return NextResponse.json({
         status: "OK",
         result: withDigipin({
-          source: ({ Delhivery: "delhivery", "Ola Maps": "ola_maps", Geoapify: "geoapify", LocationIQ: "locationiq" } as const)[provider],
+          source: ({ Delhivery: "delhivery", "Ola Maps": "ola_maps", Geoapify: "geoapify", LocationIQ: "locationiq", TomTom: "tomtom" } as const)[provider],
           location: { lat: b.lat, lng: b.lng },
           formattedAddress: [b.main, b.secondary].filter(Boolean).join(", "),
           name: b.main || null,

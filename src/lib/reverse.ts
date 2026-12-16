@@ -6,7 +6,10 @@ import { geoapifyKey, geoapifyReverse } from "@/lib/providers/geoapify";
 import { delhiveryKey, delhiveryReverse } from "@/lib/providers/delhivery";
 import type { LocationIqResult } from "@/lib/providers/locationiq";
 import { locationiqKey, locationiqReverse } from "@/lib/providers/locationiq";
+import { nominatimEnabled, nominatimReverse } from "@/lib/providers/nominatim";
 import { olaKey, olaReverse } from "@/lib/providers/olamaps";
+import { opencageKey, opencageReverse } from "@/lib/providers/opencage";
+import { tomtomKey, tomtomReverse } from "@/lib/providers/tomtom";
 
 type Rev = { status: string; results: GGeocodeResult[] } | null;
 
@@ -28,7 +31,8 @@ export const geoapifyAsGoogle = (list: GeoapifyResult[] | null) => osmAsGoogle(l
 export const locationiqAsGoogle = (list: LocationIqResult[] | null) => osmAsGoogle(list && list.map((g) => ({ ...g, type: g.osmType })));
 
 /**
- * Address services for a point, in order: Delhivery, Ola Maps, Geoapify, LocationIQ, then Google.
+ * Address services for a point, in order: Delhivery, Ola Maps, Geoapify, TomTom, LocationIQ, OpenCage,
+ * Nominatim (only if switched on; tried after the keyed services), then Google.
  * Only configured ones are listed. Each returns Google-shaped results.
  */
 export function reverseChain(lat: number, lng: number): Array<[string, () => Promise<Rev>]> {
@@ -36,7 +40,10 @@ export function reverseChain(lat: number, lng: number): Array<[string, () => Pro
   if (delhiveryKey()) tries.push(["Delhivery", () => delhiveryReverse(lat, lng)]);
   if (olaKey()) tries.push(["Ola Maps", () => olaReverse(lat, lng)]);
   if (geoapifyKey()) tries.push(["Geoapify", async () => geoapifyAsGoogle(await geoapifyReverse(lat, lng))]);
+  if (tomtomKey()) tries.push(["TomTom", async () => osmAsGoogle((await tomtomReverse(lat, lng))?.map((g) => ({ ...g, placeId: g.id })) ?? null)]);
   if (locationiqKey()) tries.push(["LocationIQ", async () => locationiqAsGoogle(await locationiqReverse(lat, lng))]);
+  if (opencageKey()) tries.push(["OpenCage", async () => osmAsGoogle((await opencageReverse(lat, lng))?.map((g) => ({ ...g, placeId: null })) ?? null)]);
+  if (nominatimEnabled()) tries.push(["OpenStreetMap Nominatim", async () => locationiqAsGoogle(await nominatimReverse(lat, lng))]);
   if (serverKey()) tries.push(["Google", () => reverseGeocode({ lat, lng })]);
   return tries;
 }

@@ -19,7 +19,14 @@ export type GoogleApi =
   | "ola-autocomplete"
   | "locationiq-geocode"
   | "locationiq-reverse"
-  | "locationiq-autocomplete";
+  | "locationiq-autocomplete"
+  | "tomtom-geocode"
+  | "tomtom-reverse"
+  | "tomtom-autocomplete"
+  | "opencage-geocode"
+  | "opencage-reverse"
+  | "nominatim-geocode"
+  | "nominatim-reverse";
 
 export const API_LABEL: Record<GoogleApi, string> = {
   geocoding: "Geocoding API",
@@ -41,6 +48,13 @@ export const API_LABEL: Record<GoogleApi, string> = {
   "locationiq-geocode": "LocationIQ: Geocoding",
   "locationiq-reverse": "LocationIQ: Reverse Geocoding",
   "locationiq-autocomplete": "LocationIQ: Autocomplete",
+  "tomtom-geocode": "TomTom: Geocoding",
+  "tomtom-reverse": "TomTom: Reverse Geocoding",
+  "tomtom-autocomplete": "TomTom: Search suggestions",
+  "opencage-geocode": "OpenCage: Geocoding",
+  "opencage-reverse": "OpenCage: Reverse Geocoding",
+  "nominatim-geocode": "OpenStreetMap Nominatim: Search",
+  "nominatim-reverse": "OpenStreetMap Nominatim: Reverse",
 };
 
 /** Name of the API to enable in Google Cloud console for each call. */
@@ -64,6 +78,13 @@ const ENABLE_NAME: Record<GoogleApi, string> = {
   "locationiq-geocode": "LocationIQ Geocoding API",
   "locationiq-reverse": "LocationIQ Reverse Geocoding API",
   "locationiq-autocomplete": "LocationIQ Autocomplete API",
+  "tomtom-geocode": "TomTom Geocoding API",
+  "tomtom-reverse": "TomTom Reverse Geocoding API",
+  "tomtom-autocomplete": "TomTom Search API",
+  "opencage-geocode": "OpenCage Geocoding API",
+  "opencage-reverse": "OpenCage Geocoding API",
+  "nominatim-geocode": "Nominatim",
+  "nominatim-reverse": "Nominatim",
 };
 
 export class GoogleApiError extends Error {
@@ -101,6 +122,18 @@ export function explainGoogleError(api: GoogleApi, status: string, message = "",
   if (api.startsWith("geoapify-")) return explainGeoapify(status, m);
   if (api.startsWith("ola-")) return explainOla(status, m);
   if (api.startsWith("locationiq-")) return explainLocationIq(status, m);
+  if (api.startsWith("tomtom-")) return explainSimple("TomTom", "TOMTOM_API_KEY", "developer.tomtom.com → Dashboard → Keys", "20,000 geocoding and 20,000 reverse geocoding requests a month", status, m);
+  if (api.startsWith("opencage-")) {
+    if (status === "HTTP_402") return "OpenCage's free daily quota (2,500 requests) is used up. It resets at midnight UTC. Note the free trial is for testing only.";
+    return explainSimple("OpenCage", "OPENCAGE_API_KEY", "opencagedata.com → Dashboard → Geocoding API", "2,500 requests a day, 1 a second", status, m);
+  }
+  if (api.startsWith("nominatim-")) {
+    if (status === "HTTP_403" || status === "HTTP_429") {
+      return "Nominatim's public server refused or slowed this app (its limit is 1 request a second for the whole app, and heavy use isn't allowed). Rely on your keyed services, or set NOMINATIM_ENABLED to off.";
+    }
+    if (status === "TIMEOUT" || status === "NETWORK_ERROR") return "Couldn't reach Nominatim. Your other services still answer.";
+    return "Unexpected response from Nominatim. Your other services still answer.";
+  }
 
   if (status === "MISSING_KEY") {
     return "GOOGLE_MAPS_API_KEY is not set. Add it in Vercel → Project → Settings → Environment Variables (or in .env.local for local development) and redeploy.";
@@ -182,6 +215,16 @@ function explainIndiaProvider(provider: "delhivery" | "mappls", status: string, 
   if (status === "HTTP_429") return `${name} rate limit reached. Wait a minute and try again.`;
   if (status === "HTTP_400") return `${name} said the request was invalid. Check the address text.`;
   if (status.startsWith("HTTP_5")) return `${name} had a server problem or is under maintenance. Try again later; the other services still answer.`;
+  return `Unexpected response from ${name}.`;
+}
+
+function explainSimple(name: string, envVar: string, where: string, free: string, status: string, m: string): string {
+  if (status === "TIMEOUT") return `${name} didn't respond in time. Try again; the other services still answer.`;
+  if (status === "NETWORK_ERROR") return `The server couldn't reach ${name}. Check outbound internet access.`;
+  if (status === "HTTP_401" || status === "HTTP_403" || m.includes("key")) return `${name} refused the key. Copy it from ${where} into ${envVar}, then redeploy.`;
+  if (status === "HTTP_429") return `${name}'s free limit was reached (${free}). Wait, then try again.`;
+  if (status === "HTTP_400") return `${name} said the request was invalid. Check the address text.`;
+  if (status.startsWith("HTTP_5")) return `${name} had a server problem. Try again later; the other services still answer.`;
   return `Unexpected response from ${name}.`;
 }
 
