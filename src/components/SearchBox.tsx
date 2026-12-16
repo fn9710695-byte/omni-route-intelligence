@@ -7,6 +7,9 @@ interface Suggestion {
   placeId: string;
   main: string;
   secondary: string;
+  /** Delhivery suggestions already carry their point. */
+  location?: { lat: number; lng: number } | null;
+  type?: string;
 }
 
 export interface SearchHandle {
@@ -26,6 +29,7 @@ export const SearchBox = forwardRef<SearchHandle, Props>(function SearchBox({ bu
   const [items, setItems] = useState<Suggestion[]>([]);
   const [active, setActive] = useState(-1);
   const [acError, setAcError] = useState<string | null>(null);
+  const [provider, setProvider] = useState<string>("");
   const input = useRef<HTMLInputElement>(null);
   const session = useRef<string>(crypto.randomUUID());
   const skip = useRef(false);
@@ -52,8 +56,9 @@ export const SearchBox = forwardRef<SearchHandle, Props>(function SearchBox({ bu
     }
     const t = setTimeout(async () => {
       try {
-        const r = await postJson<{ suggestions: Suggestion[] }>("/api/places-search", { action: "autocomplete", input: q, sessionToken: session.current });
+        const r = await postJson<{ suggestions: Suggestion[]; provider?: string }>("/api/places-search", { action: "autocomplete", input: q, sessionToken: session.current });
         setItems(r.suggestions);
+        setProvider(r.provider ?? "");
         setActive(-1);
         setAcError(null);
       } catch (e) {
@@ -69,9 +74,16 @@ export const SearchBox = forwardRef<SearchHandle, Props>(function SearchBox({ bu
     skip.current = true;
     setText(label);
     setItems([]);
+    // A Delhivery suggestion without a point: look the text up instead.
+    if (s.placeId.startsWith("dl:") && !s.location) {
+      onSearch(label);
+      return;
+    }
     onBusy(true);
     try {
-      const r = await postJson<{ result: LocationResult | null }>("/api/places-search", { action: "details", placeId: s.placeId, sessionToken: session.current });
+      const r = s.location
+        ? await postJson<{ result: LocationResult | null }>("/api/places-search", { action: "pick", main: s.main, secondary: s.secondary, type: s.type, lat: s.location.lat, lng: s.location.lng })
+        : await postJson<{ result: LocationResult | null }>("/api/places-search", { action: "details", placeId: s.placeId, sessionToken: session.current });
       onPicked(r.result, label);
     } catch (e) {
       onPicked(null, label, e);
@@ -143,10 +155,10 @@ export const SearchBox = forwardRef<SearchHandle, Props>(function SearchBox({ bu
               </button>
             </li>
           ))}
-          <li className="px-4 py-1.5 text-right text-[11px] text-neutral-400">Suggestions by Google</li>
+          {provider && <li className="px-4 py-1.5 text-right text-[11px] text-neutral-400">Suggestions by {provider}</li>}
         </ul>
       )}
-      {acError && <p className="mt-1.5 text-xs text-neutral-500">Suggestions unavailable: {acError} Press Search to look it up anyway.</p>}
+      {acError && <p className="mt-1.5 text-xs text-neutral-500">Suggestions unavailable. Press Search to look it up anyway.</p>}
     </div>
   );
 });

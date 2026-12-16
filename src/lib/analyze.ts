@@ -4,7 +4,8 @@ import { parseCoordinates, type ParsedCoordinate } from "@/lib/geo/coords";
 import { decodeDigipin, formatDigipin } from "@/lib/geo/digipin";
 import * as plus from "@/lib/geo/pluscode";
 import { buildQueries, extractFromText, type Extracted } from "@/lib/extract";
-import { expandGoogleShortLink, geocode, reverseGeocode } from "@/lib/google/client";
+import { expandGoogleShortLink, geocode, reverseGeocode, serverKey } from "@/lib/google/client";
+import { delhiveryKey, delhiveryReverse } from "@/lib/providers/delhivery";
 import { GoogleApiError } from "@/lib/google/errors";
 import { PRECISION_TEXT, withDigipin, type LocationResult } from "@/lib/result";
 import { searchAll, type ApiErr } from "@/lib/search";
@@ -33,20 +34,25 @@ const FORMAT_TEXT: Record<ParsedCoordinate["format"], string> = {
   plus_code: "a Plus Code",
 };
 
-/** Add Google's nearest address to an exact point (optional; the point stands without it). */
+/** Add the nearest address to an exact point: Delhivery first, Google only if configured. Optional; the point stands without it. */
 async function addressFor(p: LatLng, errors: ApiErr[], steps: string[]) {
-  try {
-    const rev = await reverseGeocode(p);
-    steps.push(`Asked Google for the address at these coordinates (status ${rev.status}).`);
-    return rev;
-  } catch (e) {
-    if (e instanceof GoogleApiError) {
-      if (e.status !== "MISSING_KEY") errors.push(e.toJSON());
-      steps.push("No address added: Google reverse geocoding isn't available.");
-      return null;
+  const tries: Array<[string, () => Promise<{ status: string; results: import("@/lib/google/client").GGeocodeResult[] } | null>]> = [];
+  if (delhiveryKey()) tries.push(["Delhivery", () => delhiveryReverse(p.lat, p.lng)]);
+  if (serverKey()) tries.push(["Google", () => reverseGeocode(p)]);
+  for (const [name, run] of tries) {
+    try {
+      const rev = await run();
+      if (rev && rev.results.length) {
+        steps.push(`Asked ${name} for the address at these coordinates (status ${rev.status}).`);
+        return { ...rev, by: name };
+      }
+    } catch (e) {
+      if (e instanceof GoogleApiError) errors.push(e.toJSON());
+      else throw e;
     }
-    throw e;
   }
+  steps.push(tries.length ? "No address could be added for this point." : "No address added: no address service is configured.");
+  return null;
 }
 
 /** `kind` decides the wording: text read from a screenshot, or typed by the user. */
@@ -112,7 +118,7 @@ export async function analyzeText(ocrText: string, bias: LatLng | null, kind: "s
       googleStatus: rev?.status ?? null,
       partialMatch: false,
       evidence,
-      explanation: top ? [...explanation, "The address shown is Google's nearest address to these coordinates."] : explanation,
+      explanation: top ? [...explanation, `The address shown is ${rev!.by}'s nearest address to these coordinates.`] : explanation,
       readFrom: best.sourceText,
     });
     return { ocrText, extracted, queries: [], primary, alternatives: [], steps: [`Found ${FORMAT_TEXT[best.format]}.`, ...steps], warnings, notes, googleErrors };
@@ -141,7 +147,7 @@ export async function analyzeText(ocrText: string, bias: LatLng | null, kind: "s
       evidence: "strong",
       explanation: [
         `Decoded from the India Post DIGIPIN ${formatDigipin(code)} ${where}, using India Post's official method. The point is the centre of a cell about ${Math.round(d.halfCellM * 2)} m across.`,
-        ...(top ? ["The address shown is Google's nearest address to this point."] : []),
+        ...(top ? [`The address shown is ${rev!.by}'s nearest address to this point.`] : []),
       ],
       readFrom: formatDigipin(code),
     });

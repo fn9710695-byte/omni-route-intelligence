@@ -1,7 +1,9 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { autocomplete, placeDetails, textSearch } from "@/lib/google/client";
-import { fromPlace, nameAppearsIn } from "@/lib/result";
+import { autocomplete, placeDetails, serverKey, textSearch } from "@/lib/google/client";
+import { GoogleApiError } from "@/lib/google/errors";
+import { delhiveryAutosuggest, delhiveryKey } from "@/lib/providers/delhivery";
+import { fromPlace, nameAppearsIn, withDigipin } from "@/lib/result";
 import { badRequest, googleFailure, limited } from "@/lib/server/http";
 
 export const runtime = "nodejs";
@@ -11,6 +13,15 @@ const Body = z.discriminatedUnion("action", [
   z.object({ action: z.literal("autocomplete"), input: z.string().trim().min(3).max(200), sessionToken: z.string().uuid(), bias: LatLng.nullish() }),
   z.object({ action: z.literal("details"), placeId: z.string().min(10).max(300), sessionToken: z.string().uuid().optional() }),
   z.object({ action: z.literal("text"), query: z.string().trim().min(2).max(300), bias: LatLng.nullish() }),
+  // A Delhivery suggestion already carries its point; this turns it into a full result.
+  z.object({
+    action: z.literal("pick"),
+    main: z.string().max(200),
+    secondary: z.string().max(300),
+    type: z.string().max(40).optional(),
+    lat: z.number().min(-90).max(90),
+    lng: z.number().min(-180).max(180),
+  }),
 ]);
 
 export async function POST(req: Request) {
@@ -22,7 +33,47 @@ export async function POST(req: Request) {
   if (tooMany) return tooMany;
   try {
     if (b.action === "autocomplete") {
-      return NextResponse.json({ status: "OK", suggestions: await autocomplete(b.input, b.sessionToken, b.bias ?? null) });
+      // Delhivery first (India specialist, no Google needed); Google only if Delhivery isn't set up.
+      if (delhiveryKey()) {
+        try {
+          const list = (await delhiveryAutosuggest(b.input, b.bias ?? null)) ?? [];
+          return NextResponse.json({
+            status: "OK",
+            provider: "Delhivery",
+            suggestions: list.map((s) => ({ placeId: `dl:${s.id}`, main: s.main, secondary: s.secondary, location: s.location, type: s.type })),
+          });
+        } catch (e) {
+          if (!serverKey()) throw e;
+        }
+      }
+      if (!serverKey()) {
+        throw new GoogleApiError("delhivery-autosuggest", "MISSING_KEY", "No suggestion service is configured", null, "Add DELHIVERY_MAPS_API_KEY to get suggestions while typing. Press Search to look up an address anyway.");
+      }
+      return NextResponse.json({ status: "OK", provider: "Google", suggestions: await autocomplete(b.input, b.sessionToken, b.bias ?? null) });
+    }
+    if (b.action === "pick") {
+      const isPlace = ["building", "poi", "landmark"].includes((b.type ?? "").toLowerCase());
+      return NextResponse.json({
+        status: "OK",
+        result: withDigipin({
+          source: "delhivery",
+          location: { lat: b.lat, lng: b.lng },
+          formattedAddress: [b.main, b.secondary].filter(Boolean).join(", "),
+          name: b.main || null,
+          placeId: null,
+          resultType: "AUTOSUGGEST",
+          precision: isPlace ? "Delhivery's listed point for this building or place" : "Delhivery's point for this area or street",
+          types: b.type ? [b.type] : [],
+          addressComponents: [],
+          googleStatus: null,
+          partialMatch: false,
+          evidence: isPlace ? "moderate" : "weak",
+          explanation: [
+            `You picked the Delhivery suggestion “${b.main}”. The point is Delhivery's listed location for this ${b.type || "place"}.`,
+            "For a big building or area, the door can be some distance away. Drag the pin, or ask the customer for their exact location.",
+          ],
+        }),
+      });
     }
     if (b.action === "details") {
       const p = await placeDetails(b.placeId, b.sessionToken);

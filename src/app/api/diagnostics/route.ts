@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { autocomplete, geocode, reverseGeocode, serverKey, textSearch } from "@/lib/google/client";
 import { API_LABEL, GoogleApiError, type GoogleApi } from "@/lib/google/errors";
 import { limited } from "@/lib/server/http";
-import { delhiveryGeocode, delhiveryKey } from "@/lib/providers/delhivery";
+import { delhiveryAutosuggest, delhiveryGeocode, delhiveryKey, delhiveryReverse } from "@/lib/providers/delhivery";
 import { mapplsGeocode, mapplsKey } from "@/lib/providers/mappls";
 
 export const runtime = "nodejs";
@@ -47,7 +47,11 @@ export async function GET(req: Request) {
   const mKey = mapplsKey();
   const jobs: Array<Promise<Check>> = [];
   if (dKey) {
-    jobs.push(check("delhivery-geocode", async () => ((await delhiveryGeocode("MG Road, Bengaluru 560001")) ? "OK" : "NO_MATCH")));
+    jobs.push(
+      check("delhivery-geocode", async () => ((await delhiveryGeocode("MG Road, Bengaluru 560001")) ? "OK" : "NO_MATCH")),
+      check("delhivery-reverse", async () => ((await delhiveryReverse(12.9756, 77.6066))?.results.length ? "OK" : "ZERO_RESULTS")),
+      check("delhivery-autosuggest", async () => ((await delhiveryAutosuggest("Koramangala", null))?.length ? "OK" : "ZERO_RESULTS")),
+    );
   }
   if (mKey) {
     jobs.push(

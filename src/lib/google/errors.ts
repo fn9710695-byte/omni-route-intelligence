@@ -8,6 +8,8 @@ export type GoogleApi =
   | "place-details"
   | "maps-javascript"
   | "delhivery-geocode"
+  | "delhivery-reverse"
+  | "delhivery-autosuggest"
   | "mappls-geocode";
 
 export const API_LABEL: Record<GoogleApi, string> = {
@@ -18,6 +20,8 @@ export const API_LABEL: Record<GoogleApi, string> = {
   "place-details": "Places API (New): Place Details",
   "maps-javascript": "Maps JavaScript API",
   "delhivery-geocode": "Delhivery Maps: Geocoding",
+  "delhivery-reverse": "Delhivery Maps: Reverse Geocoding",
+  "delhivery-autosuggest": "Delhivery Maps: Autosuggest",
   "mappls-geocode": "Mappls (MapmyIndia): Geocoding",
 };
 
@@ -30,6 +34,8 @@ const ENABLE_NAME: Record<GoogleApi, string> = {
   "place-details": "Places API (New)",
   "maps-javascript": "Maps JavaScript API",
   "delhivery-geocode": "Delhivery Maps Geocoding API",
+  "delhivery-reverse": "Delhivery Maps Reverse Geocoding API",
+  "delhivery-autosuggest": "Delhivery Maps Autosuggest API",
   "mappls-geocode": "Mappls Geocoding API",
 };
 
@@ -63,7 +69,8 @@ export function explainGoogleError(api: GoogleApi, status: string, message = "",
   const m = `${message} ${reason}`.toLowerCase();
   const enable = ENABLE_NAME[api];
 
-  if (api === "delhivery-geocode" || api === "mappls-geocode") return explainIndiaProvider(api, status, m);
+  if (api.startsWith("delhivery-")) return explainIndiaProvider("delhivery", status, m);
+  if (api === "mappls-geocode") return explainIndiaProvider("mappls", status, m);
 
   if (status === "MISSING_KEY") {
     return "GOOGLE_MAPS_API_KEY is not set. Add it in Vercel → Project → Settings → Environment Variables (or in .env.local for local development) and redeploy.";
@@ -117,15 +124,15 @@ export function explainGoogleError(api: GoogleApi, status: string, message = "",
 }
 
 /** Delhivery and Mappls report problems through HTTP status codes. */
-function explainIndiaProvider(api: "delhivery-geocode" | "mappls-geocode", status: string, m: string): string {
-  const name = api === "delhivery-geocode" ? "Delhivery Maps" : "Mappls";
-  const envVar = api === "delhivery-geocode" ? "DELHIVERY_MAPS_API_KEY" : "MAPPLS_ACCESS_TOKEN";
+function explainIndiaProvider(provider: "delhivery" | "mappls", status: string, m: string): string {
+  const name = provider === "delhivery" ? "Delhivery Maps" : "Mappls";
+  const envVar = provider === "delhivery" ? "DELHIVERY_MAPS_API_KEY" : "MAPPLS_ACCESS_TOKEN";
   if (status === "TIMEOUT") return `${name} didn't respond in time. Try again; the other services still answer.`;
   if (status === "NETWORK_ERROR") return `The server couldn't reach ${name}. Check outbound internet access.`;
   if (status === "HTTP_401" || status === "HTTP_403" || m.includes("unauthor") || m.includes("forbidden") || m.includes("token")) {
-    return api === "mappls-geocode"
+    return provider === "mappls"
       ? `Mappls refused the key. Check ${envVar} in the Mappls console: the key must be active, allowed for Geocoding, and not restricted to an IP or domain that excludes this server. A 403 can also mean the daily/hourly limit was reached.`
-      : `Delhivery refused the token. Check ${envVar} is a current token from the Delhivery Maps portal.`;
+      : `Delhivery refused the token. In ${envVar}, paste only the token itself (the long text starting with eyJ), without the word Bearer. Tokens from the website's "Run" test page are temporary (about 24 hours) and may only work on that page. Ask Delhivery for a production API token.`;
   }
   if (status === "HTTP_429") return `${name} rate limit reached. Wait a minute and try again.`;
   if (status === "HTTP_400") return `${name} said the request was invalid. Check the address text.`;

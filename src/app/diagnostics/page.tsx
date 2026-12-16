@@ -104,13 +104,13 @@ export default function Diagnostics() {
           <Row label="Mappls (MAPPLS_ACCESS_TOKEN), optional" ok={diag ? (diag.mappls ? true : null) : null}>
             {!diag ? "Checking…" : diag.mappls ? `Configured: ${diag.mappls.length} characters, ending in “${diag.mappls.endsWith}”.` : "Not set. Add a static access key from the Mappls console to use Mappls."}
           </Row>
-          <Row label="Google server key (GOOGLE_MAPS_API_KEY)" ok={diag ? !!diag.serverKey : null}>
+          <Row label="Google server key (GOOGLE_MAPS_API_KEY), optional" ok={diag ? (diag.serverKey ? true : diag.delhivery || diag.mappls ? null : false) : null}>
             {!diag
               ? "Checking…"
               : diag.serverKey
                 ? `Configured: ${diag.serverKey.length} characters, ending in “${diag.serverKey.endsWith}”.${diag.serverKey.looksLikeGoogleKey ? "" : " It doesn't look like a Google API key (they start with AIza and are 39 characters)."}`
                 : diag.delhivery || diag.mappls
-                  ? "Not set. Delhivery/Mappls still work; Google adds business search, autocomplete and addresses for exact points."
+                  ? "Not set, and not needed: Delhivery handles search, suggestions and addresses."
                   : "Not set. Add GOOGLE_MAPS_API_KEY (or a Delhivery or Mappls key) in Vercel → Settings → Environment Variables, then redeploy."}
           </Row>
           {diag?.checks.map((c) => (

@@ -97,18 +97,78 @@ describe("Delhivery + Mappls search", () => {
 
 describe("typed input decoded exactly (no service called)", () => {
   it("DIGIPIN", async () => {
-    const f = routeFetch({});
+    const f = routeFetch({ "delhivery.com/rvg": json({ status: "success", data: { status: "ZERO_RESULTS", results: [] } }) });
     const code = encodeDigipin({ lat: 12.935215, lng: 77.624512 })!;
     const a = await analyzeText(`DIGIPIN ${code}`, null, "text");
     expect(a.primary?.source).toBe("screenshot_digipin");
     expect(a.primary?.digipin).toBe(code);
     expect(a.primary?.readFrom).toBe(formatDigipin(code));
-    expect(f).not.toHaveBeenCalled();
+    // Only an optional address lookup is made; the point comes from the DIGIPIN itself.
+    expect(f.mock.calls.every((c) => String(c[0]).includes("/rvg"))).toBe(true);
   });
   it("coordinates", async () => {
-    routeFetch({});
+    routeFetch({ "delhivery.com/rvg": json({ status: "success", data: { status: "ZERO_RESULTS", results: [] } }) });
     const a = await analyzeText("12.935215, 77.624512", null, "text");
     expect(a.primary?.location).toEqual({ lat: 12.935215, lng: 77.624512 });
     expect(a.primary?.explanation[0]).toMatch(/in the text you entered/);
+  });
+});
+
+describe("Delhivery token, reverse geocoding and suggestions", () => {
+  it("cleans common paste mistakes from the token", async () => {
+    const { delhiveryKey } = await import("@/lib/providers/delhivery");
+    process.env.DELHIVERY_MAPS_API_KEY = '  "Bearer eyJabc.def.ghi"\n';
+    expect(delhiveryKey()).toBe("eyJabc.def.ghi");
+    process.env.DELHIVERY_MAPS_API_KEY = "bearer eyJx";
+    expect(delhiveryKey()).toBe("eyJx");
+  });
+
+  it("reverse geocoding reads Delhivery's Google-style results", async () => {
+    const { delhiveryReverse } = await import("@/lib/providers/delhivery");
+    const f = routeFetch({
+      "delhivery.com/rvg": json({
+        status: "success",
+        data: {
+          status: "OK",
+          results: [
+            {
+              formatted_address: "Sunrise Apartments, Sector 14, Gurugram, Haryana 122001, India",
+              types: ["address"],
+              geometry: { location: { lat: 28.877074, lng: 76.619739 }, location_type: "ROOFTOP" },
+              address_components: [{ long_name: "122001", short_name: "122001", types: ["postal_code"] }],
+            },
+          ],
+        },
+      }),
+    });
+    const r = await delhiveryReverse(28.877074, 76.619739);
+    expect(r?.results[0].formatted_address).toMatch(/Sunrise Apartments/);
+    const init = (f.mock.calls[0] as unknown as [string, RequestInit])[1];
+    expect((init.headers as Record<string, string>).Authorization).toBe("Bearer test-delhivery");
+    expect(JSON.parse(String(init.body))).toMatchObject({ lat: 28.877074, lng: 76.619739 });
+  });
+
+  it("autosuggest maps entity_name, display_text and lat/long", async () => {
+    const { delhiveryAutosuggest } = await import("@/lib/providers/delhivery");
+    routeFetch({
+      "delhivery.com/search": json([
+        { entity_id: "785136240", entity_name: "Delhivery Hub Sector 44", display_text: "Delhivery Hub, Sector 44, Gurugram, Haryana, 122003", lat: 28.4551, long: 77.0701, entity_type: "building", score: 5210 },
+      ]),
+    });
+    const [s] = (await delhiveryAutosuggest("delhivery hub", null))!;
+    expect(s).toMatchObject({ main: "Delhivery Hub Sector 44", secondary: "Sector 44, Gurugram, Haryana, 122003", location: { lat: 28.4551, lng: 77.0701 }, type: "building" });
+  });
+
+  it("exact points get their address from Delhivery when Google isn't set", async () => {
+    routeFetch({
+      "delhivery.com/rvg": json({
+        status: "success",
+        data: { status: "OK", results: [{ formatted_address: "5th Block, Koramangala, Bengaluru 560095", types: ["address"], geometry: { location: { lat: 12.935, lng: 77.624 }, location_type: "ROOFTOP" }, address_components: [] }] },
+      }),
+    });
+    const a = await analyzeText("12.935215, 77.624512", null, "text");
+    expect(a.primary?.formattedAddress).toBe("5th Block, Koramangala, Bengaluru 560095");
+    expect(a.primary?.explanation.join(" ")).toMatch(/Delhivery's nearest address/);
+    expect(a.primary?.location).toEqual({ lat: 12.935215, lng: 77.624512 }); // the point itself is unchanged
   });
 });

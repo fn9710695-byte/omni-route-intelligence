@@ -47,7 +47,7 @@ Add **at least one** geocoding key. More keys give more independent answers.
 
 | Variable | Service | Where to get it |
 |---|---|---|
-| `DELHIVERY_MAPS_API_KEY` | Delhivery Maps geocoding (tried first) | Delhivery Maps developer portal (delhivery.com/maps) |
+| `DELHIVERY_MAPS_API_KEY` | Delhivery geocoding (tried first), suggestions while typing, and addresses for exact points | Delhivery Maps developer portal (delhivery.com/maps). Paste only the token, without `Bearer`. Tokens from the website's test page are temporary; ask Delhivery for a production token. |
 | `MAPPLS_ACCESS_TOKEN` | Mappls geocoding | Mappls console (about.mappls.com/api). Use a static access key that allows Geocoding. Don't restrict it to an IP, because Vercel's IPs change. |
 | `GOOGLE_MAPS_API_KEY` | Google Geocoding + Places (backup, autocomplete, business names) | Google Cloud console (see below) |
 | `NEXT_PUBLIC_GOOGLE_MAPS_BROWSER_KEY` | Optional Google Map | Google Cloud console (see below). Without it, the free OpenStreetMap map is used. |
@@ -62,6 +62,16 @@ Add **at least one** geocoding key. More keys give more independent answers.
 - a Google ROOFTOP result.
 
 Ties go to Delhivery, then Mappls, then Google. No coordinates are ever averaged.
+
+## Running without Google
+
+Google is optional. With only `DELHIVERY_MAPS_API_KEY` set:
+- address search uses Delhivery (and Mappls, if set);
+- suggestions while typing come from Delhivery's Autosuggest API;
+- the address for exact points (DIGIPIN, GPS screenshots, a moved pin) comes from Delhivery's Reverse Geocoding API;
+- the map is the free OpenStreetMap map, or Delhivery's tiles.
+
+To switch Google off, delete `GOOGLE_MAPS_API_KEY` and `NEXT_PUBLIC_GOOGLE_MAPS_BROWSER_KEY` in Vercel and redeploy. The **Open in Google Maps** and **Get directions** buttons are ordinary links that open the Google Maps app for navigation; they don't use a Google key.
 
 ## DIGIPIN
 

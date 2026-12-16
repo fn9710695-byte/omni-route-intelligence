@@ -162,7 +162,7 @@ export function ResultPanel({ outcome, onPickAlternative, onSearchAnother, onUpl
 
         <h2 className="mt-3 text-lg font-bold leading-snug">{r.name ?? r.formattedAddress ?? "Address not available"}</h2>
         {r.name && r.formattedAddress && <p className="text-sm text-neutral-600">{r.formattedAddress}</p>}
-        {manual && r.formattedAddress && <p className="text-xs text-neutral-500">Nearest Google address to the adjusted pin.</p>}
+        {manual && r.formattedAddress && <p className="text-xs text-neutral-500">Nearest known address to the adjusted pin.</p>}
 
         <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
           <div>
@@ -203,11 +203,11 @@ export function ResultPanel({ outcome, onPickAlternative, onSearchAnother, onUpl
             <dd className="font-medium">{r.resultType}</dd>
           </div>
           <div>
-            <dt className="text-neutral-500">Google status</dt>
-            <dd className="font-medium">{r.googleStatus ?? (r.source === "delhivery" || r.source === "mappls" ? "Not Google" : "Not used for this point")}</dd>
+            <dt className="text-neutral-500">Lookup status</dt>
+            <dd className="font-medium">{r.googleStatus ?? (r.source === "delhivery" || r.source === "mappls" ? "OK" : "No service used for this point")}</dd>
           </div>
           <div className="col-span-2">
-            <dt className="text-neutral-500">{r.source === "mappls" ? "Mappls eLoc" : "Google Maps place ID"}</dt>
+            <dt className="text-neutral-500">{r.source === "mappls" ? "Mappls eLoc" : r.source.startsWith("google") ? "Google Maps place ID" : "Place ID"}</dt>
             <dd className="break-all font-mono text-xs">{r.placeId ?? "Not available"}</dd>
           </div>
         </dl>
