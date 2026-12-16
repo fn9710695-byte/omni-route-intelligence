@@ -5,6 +5,7 @@ import { Header } from "@/components/Header";
 import { BROWSER_KEY, MAP_ID, loadGoogleMaps, onMapsAuthFailure } from "@/lib/client/googleMaps";
 
 const MAP_STYLE = process.env.NEXT_PUBLIC_MAP_STYLE?.trim().toLowerCase() || "";
+const GEOAPIFY_MAP_KEY = process.env.NEXT_PUBLIC_GEOAPIFY_MAP_KEY?.trim() || "";
 
 interface Check {
   label: string;
@@ -130,9 +131,13 @@ export default function Diagnostics() {
           <Row label="Map" ok={true}>
             {MAP_STYLE === "delhivery"
               ? "Delhivery map tiles, through this server (uses DELHIVERY_MAPS_API_KEY)."
-              : MAP_STYLE === "osm" || (!BROWSER_KEY && MAP_STYLE !== "google")
+              : MAP_STYLE === "osm"
                 ? "Free OpenStreetMap map (OpenFreeMap). No key needed."
-                : "Google Map (uses NEXT_PUBLIC_GOOGLE_MAPS_BROWSER_KEY)."}
+                : MAP_STYLE === "google" || (BROWSER_KEY && MAP_STYLE !== "geoapify")
+                  ? "Google Map (uses NEXT_PUBLIC_GOOGLE_MAPS_BROWSER_KEY)."
+                  : GEOAPIFY_MAP_KEY
+                    ? `Geoapify map (uses NEXT_PUBLIC_GEOAPIFY_MAP_KEY, ending in “${GEOAPIFY_MAP_KEY.slice(-4)}”). If the map is blank, check this website is allowed for that key in your Geoapify project.`
+                    : "Free OpenStreetMap map (OpenFreeMap). No key needed. Add NEXT_PUBLIC_GEOAPIFY_MAP_KEY to use Geoapify's map."}
           </Row>
           {BROWSER_KEY && (
             <Row label="Maps JavaScript API (in this browser)" ok={js.ok}>

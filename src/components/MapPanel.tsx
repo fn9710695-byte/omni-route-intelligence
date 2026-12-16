@@ -8,12 +8,27 @@ import type { LocationResult } from "@/lib/client/types";
 import { OpenMap, type OpenMapKind } from "./OpenMap";
 
 /**
- * Which map to draw. NEXT_PUBLIC_MAP_STYLE can force "google", "delhivery" or "osm".
- * Default: Google when a browser key is set, otherwise free OpenStreetMap (no key).
+ * Which map to draw. NEXT_PUBLIC_MAP_STYLE can force "google", "geoapify", "delhivery" or "osm".
+ * Default: Google if its browser key is set, else Geoapify if its map key is set, else free OpenStreetMap.
  */
-const STYLE = (process.env.NEXT_PUBLIC_MAP_STYLE?.trim().toLowerCase() || "") as "" | "google" | "delhivery" | "osm";
+const STYLE = (process.env.NEXT_PUBLIC_MAP_STYLE?.trim().toLowerCase() || "") as "" | "google" | "geoapify" | "delhivery" | "osm";
+const GEOAPIFY_MAP_KEY = process.env.NEXT_PUBLIC_GEOAPIFY_MAP_KEY?.trim() || "";
 const OPEN_KIND: OpenMapKind | null =
-  STYLE === "delhivery" ? "delhivery" : STYLE === "osm" ? "osm" : STYLE === "google" ? null : BROWSER_KEY ? null : "osm";
+  STYLE === "delhivery"
+    ? "delhivery"
+    : STYLE === "osm"
+      ? "osm"
+      : STYLE === "geoapify"
+        ? GEOAPIFY_MAP_KEY
+          ? "geoapify"
+          : "osm"
+        : STYLE === "google"
+          ? null
+          : BROWSER_KEY
+            ? null
+            : GEOAPIFY_MAP_KEY
+              ? "geoapify"
+              : "osm";
 
 interface Props {
   primary: LocationResult | null;

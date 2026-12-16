@@ -8,12 +8,23 @@ import type { LocationResult } from "@/lib/client/types";
 
 // Map without a Google browser key:
 //   "osm"       → OpenStreetMap data, free vector tiles from OpenFreeMap (no key, no sign-up)
+//   "geoapify"  → Geoapify's osm-bright vector style (needs NEXT_PUBLIC_GEOAPIFY_MAP_KEY, a browser key)
 //   "delhivery" → Delhivery raster tiles through this app's server (needs DELHIVERY_MAPS_API_KEY)
 // Only the picture comes from these; every location still comes from Delhivery, Mappls, Google or the screenshot.
 
-export type OpenMapKind = "osm" | "delhivery";
+export type OpenMapKind = "osm" | "geoapify" | "delhivery";
 
 const OSM_STYLE = "https://tiles.openfreemap.org/styles/liberty";
+const GEOAPIFY_KEY = process.env.NEXT_PUBLIC_GEOAPIFY_MAP_KEY?.trim() || "";
+// Geoapify asks for this credit on maps using its tiles.
+const GEOAPIFY_ATTRIBUTION =
+  'Powered by <a href="https://www.geoapify.com/" target="_blank" rel="noreferrer">Geoapify</a> | <a href="https://openmaptiles.org/" target="_blank" rel="noreferrer">© OpenMapTiles</a> <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap</a> contributors';
+
+function styleFor(kind: OpenMapKind): string | StyleSpecification {
+  if (kind === "delhivery") return DELHIVERY_STYLE;
+  if (kind === "geoapify") return `https://maps.geoapify.com/v1/styles/osm-bright/style.json?apiKey=${encodeURIComponent(GEOAPIFY_KEY)}`;
+  return OSM_STYLE;
+}
 const DELHIVERY_STYLE: StyleSpecification = {
   version: 8,
   sources: {
@@ -57,10 +68,10 @@ export function OpenMap({ kind, primary, alternatives, onAdjust, onPickAlternati
     try {
       m = new MLMap({
         container: el.current,
-        style: kind === "delhivery" ? DELHIVERY_STYLE : OSM_STYLE,
+        style: styleFor(kind),
         center: INDIA,
         zoom: 4,
-        attributionControl: { compact: true },
+        attributionControl: kind === "geoapify" ? { compact: true, customAttribution: GEOAPIFY_ATTRIBUTION } : { compact: true },
       });
     } catch {
       setFailed("This browser can't draw the map (WebGL is off). Results and the Google Maps buttons still work.");
@@ -74,7 +85,14 @@ export function OpenMap({ kind, primary, alternatives, onAdjust, onPickAlternati
     let loaded = false;
     m.once("load", () => (loaded = true));
     const giveUp = setTimeout(() => {
-      if (!loaded) setFailed(kind === "delhivery" ? "Delhivery map tiles didn't load. Check DELHIVERY_MAPS_API_KEY on the Diagnostics page." : "The map didn't load. Check your internet connection.");
+      if (!loaded)
+        setFailed(
+          kind === "delhivery"
+            ? "Delhivery map tiles didn't load. Check DELHIVERY_MAPS_API_KEY on the Diagnostics page."
+            : kind === "geoapify"
+              ? "The Geoapify map didn't load. Check NEXT_PUBLIC_GEOAPIFY_MAP_KEY, and that this website is allowed for that key."
+              : "The map didn't load. Check your internet connection.",
+        );
     }, 12000);
     map.current = m;
     return () => {

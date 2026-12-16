@@ -34,6 +34,7 @@ Screenshot text is read by Tesseract OCR running inside the app, so no extra ser
   - Buttons: copy coordinates, copy address, open in Google Maps, get directions, search another location, upload another screenshot.
 - **Map:**
   - **Free OpenStreetMap map by default** (OpenFreeMap tiles, no key, no sign-up). It only draws the map; every location still comes from Delhivery, Mappls, Google or the screenshot.
+  - **Geoapify's map** when `NEXT_PUBLIC_GEOAPIFY_MAP_KEY` is set.
   - **Delhivery's map tiles** with `NEXT_PUBLIC_MAP_STYLE=delhivery`. The server fetches them with your Delhivery token, so it stays hidden. The tile size used is 256 px; this setting hasn't been tested live yet.
   - **A Google Map** (with map, satellite and hybrid views) if you set a Google browser key.
   - On every map: drag the pin or tap the map to adjust it. Adjusted points are labelled **Manually adjusted · unverified** and show the nearest Google address.
@@ -53,7 +54,8 @@ Add **at least one** geocoding key. More keys give more independent answers.
 | `MAPPLS_ACCESS_TOKEN` | Mappls geocoding | Mappls console (about.mappls.com/api). Use a static access key that allows Geocoding. Don't restrict it to an IP, because Vercel's IPs change. |
 | `GOOGLE_MAPS_API_KEY` | Google Geocoding + Places (backup, autocomplete, business names) | Google Cloud console (see below) |
 | `NEXT_PUBLIC_GOOGLE_MAPS_BROWSER_KEY` | Optional Google Map | Google Cloud console (see below). Without it, the free OpenStreetMap map is used. |
-| `NEXT_PUBLIC_MAP_STYLE` | Optional: choose the map | `osm` (free OpenStreetMap), `delhivery` (Delhivery tiles through this server, using your Delhivery token) or `google` |
+| `NEXT_PUBLIC_GEOAPIFY_MAP_KEY` | Optional Geoapify map (osm-bright style) | myprojects.geoapify.com → API Keys. This key is sent to the browser, so use a separate key from `GEOAPIFY_API_KEY`, and restrict it to your website if your Geoapify project offers that. The map shows Geoapify's required credit. |
+| `NEXT_PUBLIC_MAP_STYLE` | Optional: choose the map (`geoapify` is also accepted) | `osm` (free OpenStreetMap), `delhivery` (Delhivery tiles through this server, using your Delhivery token) or `google` |
 
 **About Mappls coordinates:** the public Mappls REST docs show geocoding returning an `eLoc` place code and a match level, but no latitude/longitude, while Mappls' SDK docs do show coordinates. The app reads coordinates whenever Mappls includes them. If your plan doesn't include them, matches are listed as notes instead of being placed on the map, and `/diagnostics` shows **OK_BUT_NO_COORDINATES**. In that case, ask Mappls API support (apisupport@mappls.com) to enable coordinates.
 
