@@ -5,6 +5,8 @@ import { limited } from "@/lib/server/http";
 import { delhiveryAutosuggest, delhiveryGeocode, delhiveryKey, delhiveryReverse } from "@/lib/providers/delhivery";
 import { mapplsGeocode, mapplsKey } from "@/lib/providers/mappls";
 import { geoapifyAutocomplete, geoapifyKey, geoapifyReverse, geoapifySearch } from "@/lib/providers/geoapify";
+import { locationiqAutocomplete, locationiqKey, locationiqReverse, locationiqSearch } from "@/lib/providers/locationiq";
+import { olaAutocomplete, olaGeocode, olaKey, olaReverse } from "@/lib/providers/olamaps";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -49,7 +51,30 @@ export async function GET(req: Request) {
   const dKey = delhiveryKey();
   const mKey = mapplsKey();
   const gaKey = geoapifyKey();
-  const jobs: Array<Promise<Check>> = [];
+  const olKey = olaKey();
+  const lqKey = locationiqKey();
+  const jobs: Array<Promise<Check | Check[]>> = [];
+  if (olKey) {
+    jobs.push(
+      check("ola-geocode", async () => ((await olaGeocode("MG Road, Bengaluru 560001", null))?.length ? "OK" : "ZERO_RESULTS")),
+      check("ola-reverse", async () => ((await olaReverse(12.9756, 77.6066))?.results.length ? "OK" : "ZERO_RESULTS")),
+      check("ola-autocomplete", async () => ((await olaAutocomplete("Koramangala", null))?.length ? "OK" : "ZERO_RESULTS")),
+    );
+  }
+  if (lqKey) {
+    // LocationIQ's free plan allows 2 requests a second, so these three run one after another.
+    jobs.push(
+      (async () => {
+        const out: Check[] = [];
+        out.push(await check("locationiq-geocode", async () => ((await locationiqSearch("MG Road, Bengaluru 560001", null))?.length ? "OK" : "ZERO_RESULTS")));
+        await new Promise((r) => setTimeout(r, 600));
+        out.push(await check("locationiq-reverse", async () => ((await locationiqReverse(12.9756, 77.6066))?.length ? "OK" : "ZERO_RESULTS")));
+        await new Promise((r) => setTimeout(r, 600));
+        out.push(await check("locationiq-autocomplete", async () => ((await locationiqAutocomplete("Koramangala", null))?.length ? "OK" : "ZERO_RESULTS")));
+        return out;
+      })(),
+    );
+  }
   if (gaKey) {
     jobs.push(
       check("geoapify-geocode", async () => ((await geoapifySearch("MG Road, Bengaluru 560001", null))?.length ? "OK" : "ZERO_RESULTS")),
@@ -84,7 +109,7 @@ export async function GET(req: Request) {
       check("places-autocomplete", async () => ((await autocomplete("Koramangala", crypto.randomUUID(), null)).length ? "OK" : "ZERO_RESULTS")),
     );
   }
-  const checks = await Promise.all(jobs);
+  const checks = (await Promise.all(jobs)).flat();
   for (const c of checks) {
     if (c.status === "OK_BUT_NO_COORDINATES") {
       c.ok = false;
@@ -96,6 +121,8 @@ export async function GET(req: Request) {
     delhivery: dKey ? keyHint(dKey) : null,
     mappls: mKey ? keyHint(mKey) : null,
     geoapify: gaKey ? keyHint(gaKey) : null,
+    ola: olKey ? keyHint(olKey) : null,
+    locationiq: lqKey ? keyHint(lqKey) : null,
     browserKeySet,
     fullDelhiveryCheck: full,
     checks,

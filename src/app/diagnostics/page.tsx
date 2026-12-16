@@ -22,6 +22,8 @@ interface Diag {
   delhivery: KeyHint;
   mappls: KeyHint;
   geoapify: KeyHint;
+  ola?: KeyHint;
+  locationiq?: KeyHint;
   browserKeySet: boolean;
   checks: Check[];
   checkedAt: string;
@@ -91,7 +93,7 @@ export default function Diagnostics() {
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
             <h1 className="text-2xl font-extrabold tracking-tight">API diagnostics</h1>
-            <p className="text-sm text-neutral-600">Live checks against Delhivery, Geoapify, Mappls and Google Maps Platform with your configured keys. Keys are never shown in full.</p>
+            <p className="text-sm text-neutral-600">Live checks against Delhivery, Ola Maps, Geoapify, LocationIQ, Mappls and Google Maps Platform with your configured keys. Keys are never shown in full.</p>
           </div>
           <div className="flex flex-wrap gap-2">
             <button onClick={() => run(false)} disabled={loading} className="min-h-11 rounded-xl bg-omni px-4 font-semibold text-white disabled:opacity-50">
@@ -116,19 +118,25 @@ export default function Diagnostics() {
           <Row label="Delhivery Maps (DELHIVERY_MAPS_API_KEY), optional" ok={diag ? (diag.delhivery ? true : null) : null}>
             {!diag ? "Checking…" : diag.delhivery ? `Configured: ${diag.delhivery.length} characters, ending in “${diag.delhivery.endsWith}”.` : "Not set. Add a token from the Delhivery Maps portal to use Delhivery first."}
           </Row>
+          <Row label="Ola Maps (OLA_MAPS_API_KEY), optional" ok={diag ? (diag.ola ? true : null) : null}>
+            {!diag ? "Checking…" : diag.ola ? `Configured: ${diag.ola.length} characters, ending in “${diag.ola.endsWith}”.` : "Not set. Add an API key from maps.olakrutrim.com (100,000 free requests per API each month)."}
+          </Row>
+          <Row label="LocationIQ (LOCATIONIQ_API_KEY), optional" ok={diag ? (diag.locationiq ? true : null) : null}>
+            {!diag ? "Checking…" : diag.locationiq ? `Configured: ${diag.locationiq.length} characters, ending in “${diag.locationiq.endsWith}”.` : "Not set. Add an access token from my.locationiq.com (5,000 free requests a day)."}
+          </Row>
           <Row label="Geoapify (GEOAPIFY_API_KEY), optional" ok={diag ? (diag.geoapify ? true : null) : null}>
             {!diag ? "Checking…" : diag.geoapify ? `Configured: ${diag.geoapify.length} characters, ending in “${diag.geoapify.endsWith}”.` : "Not set. Add a key from myprojects.geoapify.com to use Geoapify."}
           </Row>
           <Row label="Mappls (MAPPLS_ACCESS_TOKEN), optional" ok={diag ? (diag.mappls ? true : null) : null}>
             {!diag ? "Checking…" : diag.mappls ? `Configured: ${diag.mappls.length} characters, ending in “${diag.mappls.endsWith}”.` : "Not set. Add a static access key from the Mappls console to use Mappls."}
           </Row>
-          <Row label="Google server key (GOOGLE_MAPS_API_KEY), optional" ok={diag ? (diag.serverKey ? true : diag.delhivery || diag.mappls || diag.geoapify ? null : false) : null}>
+          <Row label="Google server key (GOOGLE_MAPS_API_KEY), optional" ok={diag ? (diag.serverKey ? true : diag.delhivery || diag.mappls || diag.geoapify || diag.ola || diag.locationiq ? null : false) : null}>
             {!diag
               ? "Checking…"
               : diag.serverKey
                 ? `Configured: ${diag.serverKey.length} characters, ending in “${diag.serverKey.endsWith}”.${diag.serverKey.looksLikeGoogleKey ? "" : " It doesn't look like a Google API key (they start with AIza and are 39 characters)."}`
-                : diag.delhivery || diag.mappls || diag.geoapify
-                  ? "Not set, and not needed: Delhivery and Geoapify handle search, suggestions and addresses."
+                : diag.delhivery || diag.mappls || diag.geoapify || diag.ola || diag.locationiq
+                  ? "Not set, and not needed: your other services handle search, suggestions and addresses."
                   : "Not set. Add GOOGLE_MAPS_API_KEY (or a Delhivery or Mappls key) in Vercel → Settings → Environment Variables, then redeploy."}
           </Row>
           {diag?.checks.map((c) => (
@@ -173,6 +181,9 @@ export default function Diagnostics() {
               ["Delhivery HTTP 401/403", "The Delhivery token is wrong or expired. Get a current one from the Delhivery Maps portal and update DELHIVERY_MAPS_API_KEY."],
               ["Mappls HTTP 401/403", "The Mappls key is wrong, not allowed for Geocoding, restricted to another IP/domain, or over its daily/hourly limit. Check it in the Mappls console."],
               ["Geoapify HTTP 401/403", "The Geoapify key is wrong or restricted. Copy it from myprojects.geoapify.com → API Keys into GEOAPIFY_API_KEY, without website or IP restrictions."],
+              ["Ola Maps HTTP 401/403", "The Ola Maps key is wrong or restricted. Copy the API Key (not the client ID or secret) from maps.olakrutrim.com → Credentials into OLA_MAPS_API_KEY."],
+              ["LocationIQ HTTP 401", "The LocationIQ token is wrong, or not active until you confirm your email. Copy it from my.locationiq.com → Access Tokens into LOCATIONIQ_API_KEY."],
+              ["LocationIQ HTTP 429", "The free plan's limit was hit: 2 requests a second, or 5,000 a day."],
               ["Geoapify HTTP 429", "The free plan's 3,000 daily credits (5 per second) are used up. Wait until tomorrow or upgrade."],
               ["Mappls: no coordinates", "Mappls' geocoding may return a match (eLoc) without latitude/longitude, depending on the plan. Ask Mappls API support to include coordinates."],
             ].map(([t, d]) => (

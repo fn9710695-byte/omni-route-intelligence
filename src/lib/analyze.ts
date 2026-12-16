@@ -4,11 +4,10 @@ import { parseCoordinates, type ParsedCoordinate } from "@/lib/geo/coords";
 import { decodeDigipin, formatDigipin } from "@/lib/geo/digipin";
 import * as plus from "@/lib/geo/pluscode";
 import { buildQueries, extractFromText, type Extracted } from "@/lib/extract";
-import { expandGoogleShortLink, geocode, reverseGeocode, serverKey } from "@/lib/google/client";
-import { delhiveryKey, delhiveryReverse } from "@/lib/providers/delhivery";
-import { geoapifyKey, geoapifyReverse } from "@/lib/providers/geoapify";
+import { expandGoogleShortLink } from "@/lib/google/client";
 import { GoogleApiError } from "@/lib/google/errors";
-import { PRECISION_TEXT, withDigipin, type LocationResult } from "@/lib/result";
+import { PRECISION_TEXT, SOURCE_LABEL, withDigipin, type LocationResult } from "@/lib/result";
+import { reverseChain } from "@/lib/reverse";
 import { searchAll, type ApiErr } from "@/lib/search";
 
 export { rankCandidates } from "@/lib/search";
@@ -36,28 +35,11 @@ const FORMAT_TEXT: Record<ParsedCoordinate["format"], string> = {
 };
 
 /** Geoapify's reverse result in the shape the rest of the pipeline uses. */
-export function geoapifyAsGoogle(list: import("@/lib/providers/geoapify").GeoapifyResult[] | null) {
-  if (!list) return null;
-  return {
-    status: list.length ? "OK" : "ZERO_RESULTS",
-    results: list
-      .filter((g) => g.formatted)
-      .map((g) => ({
-        formatted_address: g.formatted!,
-        place_id: g.placeId ?? "",
-        types: [g.resultType],
-        geometry: { location: { lat: g.lat, lng: g.lon }, location_type: "APPROXIMATE" as const },
-        address_components: g.components.map((c) => ({ long_name: c.long, short_name: c.short, types: c.types })),
-      })),
-  };
-}
+export { geoapifyAsGoogle } from "@/lib/reverse";
 
-/** Add the nearest address to an exact point: Delhivery, then Geoapify, then Google if configured. Optional; the point stands without it. */
+/** Add the nearest address to an exact point: Delhivery, Ola Maps, Geoapify, LocationIQ, then Google, whichever are configured. Optional; the point stands without it. */
 async function addressFor(p: LatLng, errors: ApiErr[], steps: string[]) {
-  const tries: Array<[string, () => Promise<{ status: string; results: import("@/lib/google/client").GGeocodeResult[] } | null>]> = [];
-  if (delhiveryKey()) tries.push(["Delhivery", () => delhiveryReverse(p.lat, p.lng)]);
-  if (geoapifyKey()) tries.push(["Geoapify", async () => geoapifyAsGoogle(await geoapifyReverse(p.lat, p.lng))]);
-  if (serverKey()) tries.push(["Google", () => reverseGeocode(p)]);
+  const tries = reverseChain(p.lat, p.lng);
   for (const [name, run] of tries) {
     try {
       const rev = await run();
@@ -178,12 +160,14 @@ export async function analyzeText(ocrText: string, bias: LatLng | null, kind: "s
     const code = extracted.plusCodes.short[0];
     const town = extracted.addressLines.at(-1)!;
     try {
-      const ref = await geocode(town);
-      const refLoc = ref.results[0]?.geometry.location;
+      const ref = await searchAll(town, bias, null);
+      const refHit = ref.candidates[0];
+      const refLoc = refHit?.location;
+      const refBy = refHit ? SOURCE_LABEL[refHit.source] : "";
       if (refLoc) {
         const full = plus.recoverNearest(code, refLoc);
         const d = plus.decode(full);
-        steps.push(`Decoded the Plus Code ${code} using the location of “${town}” from Google.`);
+        steps.push(`Decoded the Plus Code ${code} using the location of “${town}” from ${refBy}.`);
         const primary = withDigipin({
           source: "screenshot_plus_code",
           location: d.center,
@@ -194,12 +178,12 @@ export async function analyzeText(ocrText: string, bias: LatLng | null, kind: "s
           precision: PRECISION_TEXT.SCREENSHOT,
           types: [],
           addressComponents: [],
-          googleStatus: ref.status,
+          googleStatus: null,
           partialMatch: false,
           evidence: "strong",
           explanation: [
             `Decoded from the Plus Code ${code} ${where} (full code ${full}). The code covers an area about ${Math.round(d.halfCellM * 2)} m across.`,
-            `Google was used only to locate “${town}”, which a short Plus Code needs.`,
+            `${refBy} was used only to locate “${town}”, which a short Plus Code needs.`,
           ],
           readFrom: code,
         });

@@ -4,6 +4,8 @@ import { autocomplete, placeDetails, serverKey, textSearch } from "@/lib/google/
 import { GoogleApiError } from "@/lib/google/errors";
 import { delhiveryAutosuggest, delhiveryKey } from "@/lib/providers/delhivery";
 import { geoapifyAutocomplete, geoapifyKey } from "@/lib/providers/geoapify";
+import { locationiqAutocomplete, locationiqKey } from "@/lib/providers/locationiq";
+import { olaAutocomplete, olaKey } from "@/lib/providers/olamaps";
 import { fromPlace, nameAppearsIn, withDigipin } from "@/lib/result";
 import { badRequest, googleFailure, limited } from "@/lib/server/http";
 
@@ -20,7 +22,7 @@ const Body = z.discriminatedUnion("action", [
     main: z.string().max(200),
     secondary: z.string().max(300),
     type: z.string().max(40).optional(),
-    provider: z.enum(["Delhivery", "Geoapify"]).optional(),
+    provider: z.enum(["Delhivery", "Ola Maps", "Geoapify", "LocationIQ"]).optional(),
     lat: z.number().min(-90).max(90),
     lng: z.number().min(-180).max(180),
   }),
@@ -35,49 +37,50 @@ export async function POST(req: Request) {
   if (tooMany) return tooMany;
   try {
     if (b.action === "autocomplete") {
-      // Delhivery first (India specialist, no Google needed); Google only if Delhivery isn't set up.
-      if (delhiveryKey()) {
+      // First configured service that answers wins: Delhivery, Ola Maps, Geoapify, LocationIQ, then Google.
+      type Sug = { placeId: string; main: string; secondary: string; location: { lat: number; lng: number } | null; type: string };
+      const bias = b.bias ?? null;
+      const chain: Array<[string, () => Promise<Sug[] | null>]> = [];
+      if (delhiveryKey())
+        chain.push(["Delhivery", async () => (await delhiveryAutosuggest(b.input, bias))?.map((s) => ({ placeId: `dl:${s.id}`, main: s.main, secondary: s.secondary, location: s.location, type: s.type })) ?? null]);
+      if (olaKey()) chain.push(["Ola Maps", async () => (await olaAutocomplete(b.input, bias))?.map((s) => ({ placeId: `ol:${s.id}`, main: s.main, secondary: s.secondary, location: s.location, type: s.type })) ?? null]);
+      if (geoapifyKey())
+        chain.push([
+          "Geoapify",
+          async () =>
+            (await geoapifyAutocomplete(b.input, bias))?.map((g, i) => ({ placeId: `ga:${g.placeId ?? i}`, main: g.addressLine1 ?? g.formatted ?? "", secondary: g.addressLine2 ?? "", location: { lat: g.lat, lng: g.lon }, type: g.resultType })) ?? null,
+        ]);
+      if (locationiqKey())
+        chain.push([
+          "LocationIQ",
+          async () =>
+            (await locationiqAutocomplete(b.input, bias))?.map((g, i) => ({ placeId: `lq:${g.placeId ?? i}`, main: g.main ?? g.formatted ?? "", secondary: g.secondary ?? "", location: { lat: g.lat, lng: g.lon }, type: g.osmType })) ?? null,
+        ]);
+      let lastErr: unknown = null;
+      for (const [provider, run] of chain) {
         try {
-          const list = (await delhiveryAutosuggest(b.input, b.bias ?? null)) ?? [];
-          return NextResponse.json({
-            status: "OK",
-            provider: "Delhivery",
-            suggestions: list.map((s) => ({ placeId: `dl:${s.id}`, main: s.main, secondary: s.secondary, location: s.location, type: s.type })),
-          });
+          const suggestions = await run();
+          if (suggestions && (suggestions.length || provider === chain[chain.length - 1][0])) {
+            return NextResponse.json({ status: "OK", provider, suggestions });
+          }
         } catch (e) {
-          if (!geoapifyKey() && !serverKey()) throw e;
-        }
-      }
-      if (geoapifyKey()) {
-        try {
-          const list = (await geoapifyAutocomplete(b.input, b.bias ?? null)) ?? [];
-          return NextResponse.json({
-            status: "OK",
-            provider: "Geoapify",
-            suggestions: list.map((g, i) => ({
-              placeId: `ga:${g.placeId ?? i}`,
-              main: g.addressLine1 ?? g.formatted ?? "",
-              secondary: g.addressLine2 ?? "",
-              location: { lat: g.lat, lng: g.lon },
-              type: g.resultType,
-            })),
-          });
-        } catch (e) {
-          if (!serverKey()) throw e;
+          lastErr = e;
         }
       }
       if (!serverKey()) {
-        throw new GoogleApiError("delhivery-autosuggest", "MISSING_KEY", "No suggestion service is configured", null, "Add DELHIVERY_MAPS_API_KEY or GEOAPIFY_API_KEY to get suggestions while typing. Press Search to look up an address anyway.");
+        if (lastErr) throw lastErr;
+        if (chain.length) return NextResponse.json({ status: "OK", provider: chain[chain.length - 1][0], suggestions: [] });
+        throw new GoogleApiError("places-autocomplete", "MISSING_KEY", "No suggestion service is configured", null, "Add OLA_MAPS_API_KEY, LOCATIONIQ_API_KEY, GEOAPIFY_API_KEY or DELHIVERY_MAPS_API_KEY to get suggestions while typing. Press Search to look up an address anyway.");
       }
-      return NextResponse.json({ status: "OK", provider: "Google", suggestions: await autocomplete(b.input, b.sessionToken, b.bias ?? null) });
+      return NextResponse.json({ status: "OK", provider: "Google", suggestions: await autocomplete(b.input, b.sessionToken, bias) });
     }
     if (b.action === "pick") {
       const provider = b.provider ?? "Delhivery";
-      const isPlace = ["building", "poi", "landmark", "amenity", "amenity_name"].includes((b.type ?? "").toLowerCase());
+      const isPlace = ["building", "poi", "landmark", "amenity", "amenity_name", "establishment", "point_of_interest", "house"].includes((b.type ?? "").toLowerCase());
       return NextResponse.json({
         status: "OK",
         result: withDigipin({
-          source: provider === "Geoapify" ? "geoapify" : "delhivery",
+          source: ({ Delhivery: "delhivery", "Ola Maps": "ola_maps", Geoapify: "geoapify", LocationIQ: "locationiq" } as const)[provider],
           location: { lat: b.lat, lng: b.lng },
           formattedAddress: [b.main, b.secondary].filter(Boolean).join(", "),
           name: b.main || null,

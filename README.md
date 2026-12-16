@@ -8,7 +8,9 @@ Find coordinates from a typed address or an uploaded location screenshot.
 - **Exact, with no service needed:** coordinates, Google Maps links, Plus Codes and **India Post DIGIPINs** that are typed or shown in a screenshot. These are decoded exactly.
 - **Geocoding services, all asked in parallel:**
   - **Delhivery Maps** and **Mappls (MapmyIndia)**, the India specialists.
+  - **Ola Maps**, built for Indian addresses.
   - **Geoapify**, built on OpenStreetMap data.
+  - **LocationIQ**, built on OpenStreetMap data.
   - **Google Maps Platform** as the backup. Google also powers autocomplete, business search and the map.
   - Each answer is shown with its own evidence. Nothing is averaged.
 - **Customer share link (`/share`):** the customer taps once and sends their phone's exact GPS position and DIGIPIN.
@@ -50,6 +52,8 @@ Add **at least one** geocoding key. More keys give more independent answers.
 | Variable | Service | Where to get it |
 |---|---|---|
 | `DELHIVERY_MAPS_API_KEY` | Delhivery geocoding (tried first), suggestions while typing, and addresses for exact points | Delhivery Maps developer portal (delhivery.com/maps). Paste only the token, without `Bearer`. Tokens from the website's test page are temporary; ask Delhivery for a production token. |
+| `OLA_MAPS_API_KEY` | Ola Maps geocoding, suggestions and addresses | maps.olakrutrim.com → sign up → create a project → Credentials → API Key. Free: 100,000 requests per API each month. |
+| `LOCATIONIQ_API_KEY` | LocationIQ geocoding, suggestions and addresses | my.locationiq.com → Access Tokens. Free: 5,000 requests a day, 2 a second; free-plan use needs the visible "Search by LocationIQ.com" link, which the app shows. |
 | `GEOAPIFY_API_KEY` | Geoapify geocoding, suggestions and addresses (after Delhivery) | myprojects.geoapify.com → create a project → API Keys. Free plan: 3,000 requests a day, 5 a second; production use on the free plan needs the visible "Powered by Geoapify" link, which the app shows next to Geoapify results and suggestions. Don't add website or IP restrictions to this server key. |
 | `MAPPLS_ACCESS_TOKEN` | Mappls geocoding | Mappls console (about.mappls.com/api). Use a static access key that allows Geocoding. Don't restrict it to an IP, because Vercel's IPs change. |
 | `GOOGLE_MAPS_API_KEY` | Google Geocoding + Places (backup, autocomplete, business names) | Google Cloud console (see below) |
@@ -66,13 +70,13 @@ Add **at least one** geocoding key. More keys give more independent answers.
 - a Geoapify building or named-place match with confidence 0.8 or higher;
 - a Google ROOFTOP result.
 
-Ties go to Delhivery, then Mappls, then Geoapify, then Google. No coordinates are ever averaged.
+Ties go to Delhivery, then Ola Maps, Mappls, Geoapify, LocationIQ and finally Google. No coordinates are ever averaged.
 
 ## Running without Google (Delhivery + Geoapify)
 
 Google is optional. With `DELHIVERY_MAPS_API_KEY` and `GEOAPIFY_API_KEY` set:
 - address search asks Delhivery and Geoapify together, each answer with its own evidence;
-- suggestions while typing come from Delhivery Autosuggest, or Geoapify if Delhivery fails;
+- suggestions while typing come from the first service that answers: Delhivery, Ola Maps, Geoapify, then LocationIQ;
 - the address for exact points (DIGIPIN, GPS screenshots, a moved pin) comes from Delhivery, then Geoapify;
 - the map is the free OpenStreetMap map, or Delhivery's tiles.
 

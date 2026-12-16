@@ -12,6 +12,8 @@ export type ResultSource =
   | "delhivery"
   | "mappls"
   | "geoapify"
+  | "ola_maps"
+  | "locationiq"
   | "google_geocoding"
   | "google_places"
   | "manual_adjustment";
@@ -24,6 +26,8 @@ export const SOURCE_LABEL: Record<ResultSource, string> = {
   delhivery: "Delhivery Maps Geocoding",
   mappls: "Mappls (MapmyIndia) Geocoding",
   geoapify: "Geoapify Geocoding (OpenStreetMap data)",
+  ola_maps: "Ola Maps Geocoding",
+  locationiq: "LocationIQ Geocoding (OpenStreetMap data)",
   google_geocoding: "Google Maps Geocoding API",
   google_places: "Google Maps Places API",
   manual_adjustment: "Manually adjusted on the map (unverified)",
@@ -255,4 +259,44 @@ export function nameAppearsIn(name: string | null | undefined, text: string): bo
   const hay = norm(text);
   const hits = words.filter((w) => hay.includes(w)).length;
   return hits / words.length >= 0.6;
+}
+
+/** Ola Maps answers in Google's shape; judge it the same way, but label it as Ola's. */
+export function fromOla(r: import("@/lib/google/client").GGeocodeResult, query: string): LocationResult {
+  const base = fromGeocoding(r, "OK", query);
+  const lt = r.geometry.location_type;
+  const explanation = [`Ola Maps returned location type ${lt} for “${query}”.`];
+  if (base.evidence !== "strong") explanation.push("The point may be a street or area centre rather than a door. Confirm or move the marker.");
+  return {
+    ...base,
+    source: "ola_maps",
+    googleStatus: null,
+    precision: (PRECISION_TEXT[lt] ?? lt).replace("Google matched", "Ola Maps matched"),
+    explanation,
+  };
+}
+
+const LOCATIONIQ_PLACE_CLASSES = new Set(["building", "amenity", "shop", "office", "tourism", "craft", "healthcare", "leisure"]);
+
+/** LocationIQ uses OpenStreetMap data: never "strong", since Indian house numbers are sparse there. */
+export function fromLocationIq(g: import("@/lib/providers/locationiq").LocationIqResult, query: string): LocationResult {
+  const isPlace = g.hasHouseNumber || LOCATIONIQ_PLACE_CLASSES.has(g.osmClass) || g.osmType === "house";
+  const evidence: Evidence = isPlace ? "moderate" : "weak";
+  const explanation = [`LocationIQ matched “${query}” as ${g.osmClass}/${g.osmType}${g.hasHouseNumber ? ", including a house number" : ""}.`];
+  explanation.push("LocationIQ uses OpenStreetMap data, which often lacks Indian house numbers. Confirm or move the marker.");
+  return withDigipin({
+    source: "locationiq",
+    location: { lat: g.lat, lng: g.lon },
+    formattedAddress: g.formatted,
+    name: null,
+    placeId: g.placeId ? `liq:${g.placeId}` : null,
+    resultType: `${g.osmClass}/${g.osmType}`.toUpperCase(),
+    precision: isPlace ? "Building or named place (OpenStreetMap)" : `Area or street: ${g.osmType.replace("_", " ")}`,
+    types: [g.osmType],
+    addressComponents: g.components,
+    googleStatus: null,
+    partialMatch: false,
+    evidence,
+    explanation,
+  });
 }

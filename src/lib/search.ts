@@ -4,8 +4,10 @@ import { geocode, serverKey, textSearch } from "@/lib/google/client";
 import { GoogleApiError } from "@/lib/google/errors";
 import { delhiveryGeocode, delhiveryKey } from "@/lib/providers/delhivery";
 import { geoapifyKey, geoapifySearch } from "@/lib/providers/geoapify";
+import { locationiqKey, locationiqSearch } from "@/lib/providers/locationiq";
 import { mapplsGeocode, mapplsKey } from "@/lib/providers/mappls";
-import { fromDelhivery, fromGeoapify, fromGeocoding, fromMappls, fromPlace, nameAppearsIn, type LocationResult } from "@/lib/result";
+import { olaGeocode, olaKey } from "@/lib/providers/olamaps";
+import { fromDelhivery, fromGeoapify, fromGeocoding, fromLocationIq, fromMappls, fromOla, fromPlace, nameAppearsIn, type LocationResult } from "@/lib/result";
 
 export type ApiErr = ReturnType<GoogleApiError["toJSON"]>;
 
@@ -20,7 +22,14 @@ export interface SearchOutcome {
 }
 
 export function configuredServices() {
-  return { delhivery: !!delhiveryKey(), geoapify: !!geoapifyKey(), mappls: !!mapplsKey(), google: !!serverKey() };
+  return {
+    delhivery: !!delhiveryKey(),
+    ola: !!olaKey(),
+    geoapify: !!geoapifyKey(),
+    locationiq: !!locationiqKey(),
+    mappls: !!mapplsKey(),
+    google: !!serverKey(),
+  };
 }
 
 /**
@@ -48,6 +57,32 @@ export async function searchAll(query: string, bias: LatLng | null, placeName: s
         (d) => {
           steps.push(d ? `Delhivery placed it${d.errorRadiusM != null ? ` (error radius ${Math.round(d.errorRadiusM)} m)` : ""}.` : "Delhivery found no match.");
           if (d) candidates.push(fromDelhivery(d, query));
+        },
+        keep,
+      ),
+    );
+  }
+  if (svc.ola) {
+    asked.push("Ola Maps");
+    jobs.push(
+      olaGeocode(query, bias).then(
+        (list) => {
+          const rs = list ?? [];
+          steps.push(`Ola Maps returned ${rs.length} match(es).`);
+          for (const r of rs) candidates.push(fromOla(r, query));
+        },
+        keep,
+      ),
+    );
+  }
+  if (svc.locationiq) {
+    asked.push("LocationIQ");
+    jobs.push(
+      locationiqSearch(query, bias).then(
+        (list) => {
+          const rs = list ?? [];
+          steps.push(`LocationIQ returned ${rs.length} match(es).`);
+          for (const g of rs) candidates.push(fromLocationIq(g, query));
         },
         keep,
       ),
@@ -117,7 +152,7 @@ export async function searchAll(query: string, bias: LatLng | null, placeName: s
         "MISSING_KEY",
         "No geocoding service is configured",
         null,
-        "Add at least one key: DELHIVERY_MAPS_API_KEY, GEOAPIFY_API_KEY, MAPPLS_ACCESS_TOKEN or GOOGLE_MAPS_API_KEY (Vercel → Settings → Environment Variables), then redeploy.",
+        "Add at least one key: OLA_MAPS_API_KEY, LOCATIONIQ_API_KEY, GEOAPIFY_API_KEY, DELHIVERY_MAPS_API_KEY, MAPPLS_ACCESS_TOKEN or GOOGLE_MAPS_API_KEY (Render → Environment), then redeploy.",
       ).toJSON(),
     );
   }
@@ -133,9 +168,11 @@ const EVIDENCE_RANK = { strong: 0, moderate: 1, weak: 2 } as const;
 const SOURCE_RANK: Record<string, number> = {
   google_places: 0, // a named business that matched is the most specific thing a search can return
   delhivery: 1,
-  mappls: 2,
-  geoapify: 3,
-  google_geocoding: 4,
+  ola_maps: 2,
+  mappls: 3,
+  geoapify: 4,
+  locationiq: 5,
+  google_geocoding: 6,
 };
 
 /**

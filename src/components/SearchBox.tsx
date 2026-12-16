@@ -75,7 +75,7 @@ export const SearchBox = forwardRef<SearchHandle, Props>(function SearchBox({ bu
     setText(label);
     setItems([]);
     // A Delhivery suggestion without a point: look the text up instead.
-    if ((s.placeId.startsWith("dl:") || s.placeId.startsWith("ga:")) && !s.location) {
+    if (/^(dl|ol|ga|lq):/.test(s.placeId) && !s.location) {
       onSearch(label);
       return;
     }
@@ -87,7 +87,7 @@ export const SearchBox = forwardRef<SearchHandle, Props>(function SearchBox({ bu
               main: s.main,
               secondary: s.secondary,
               type: s.type,
-              provider: s.placeId.startsWith("ga:") ? "Geoapify" : "Delhivery",
+              provider: ({ dl: "Delhivery", ol: "Ola Maps", ga: "Geoapify", lq: "LocationIQ" } as Record<string, string>)[s.placeId.slice(0, 2)] ?? "Delhivery",
               lat: s.location.lat,
               lng: s.location.lng,
             })
@@ -167,6 +167,12 @@ export const SearchBox = forwardRef<SearchHandle, Props>(function SearchBox({ bu
             <li className="px-4 py-1.5 text-right text-[11px] text-neutral-500">
               <a href="https://www.geoapify.com/" target="_blank" rel="noreferrer" className="underline">
                 Powered by Geoapify
+              </a>
+            </li>
+          ) : provider === "LocationIQ" ? (
+            <li className="px-4 py-1.5 text-right text-[11px] text-neutral-500">
+              <a href="https://locationiq.com/" target="_blank" rel="noreferrer" className="underline">
+                Search by LocationIQ.com
               </a>
             </li>
           ) : (

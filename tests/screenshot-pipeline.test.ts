@@ -42,7 +42,7 @@ describe("screenshot pipeline (real OCR, no Google key)", () => {
     expect(a.queries[0]).toContain("560029");
     expect(a.primary).toBeNull();
     expect(a.googleErrors.map((e) => e.status)).toContain("MISSING_KEY");
-    expect(a.googleErrors[0].hint).toMatch(/DELHIVERY_MAPS_API_KEY, GEOAPIFY_API_KEY, MAPPLS_ACCESS_TOKEN or GOOGLE_MAPS_API_KEY/);
+    expect(a.googleErrors[0].hint).toMatch(/OLA_MAPS_API_KEY, LOCATIONIQ_API_KEY, GEOAPIFY_API_KEY, DELHIVERY_MAPS_API_KEY/);
   });
 
   it("pin-only WhatsApp screen → no pretend location, clear warning", async () => {

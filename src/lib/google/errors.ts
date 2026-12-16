@@ -13,7 +13,13 @@ export type GoogleApi =
   | "mappls-geocode"
   | "geoapify-geocode"
   | "geoapify-reverse"
-  | "geoapify-autocomplete";
+  | "geoapify-autocomplete"
+  | "ola-geocode"
+  | "ola-reverse"
+  | "ola-autocomplete"
+  | "locationiq-geocode"
+  | "locationiq-reverse"
+  | "locationiq-autocomplete";
 
 export const API_LABEL: Record<GoogleApi, string> = {
   geocoding: "Geocoding API",
@@ -29,6 +35,12 @@ export const API_LABEL: Record<GoogleApi, string> = {
   "geoapify-geocode": "Geoapify: Geocoding",
   "geoapify-reverse": "Geoapify: Reverse Geocoding",
   "geoapify-autocomplete": "Geoapify: Address Autocomplete",
+  "ola-geocode": "Ola Maps: Geocoding",
+  "ola-reverse": "Ola Maps: Reverse Geocoding",
+  "ola-autocomplete": "Ola Maps: Autocomplete",
+  "locationiq-geocode": "LocationIQ: Geocoding",
+  "locationiq-reverse": "LocationIQ: Reverse Geocoding",
+  "locationiq-autocomplete": "LocationIQ: Autocomplete",
 };
 
 /** Name of the API to enable in Google Cloud console for each call. */
@@ -46,6 +58,12 @@ const ENABLE_NAME: Record<GoogleApi, string> = {
   "geoapify-geocode": "Geoapify Geocoding API",
   "geoapify-reverse": "Geoapify Geocoding API",
   "geoapify-autocomplete": "Geoapify Address Autocomplete API",
+  "ola-geocode": "Ola Maps Geocoding API",
+  "ola-reverse": "Ola Maps Reverse Geocoding API",
+  "ola-autocomplete": "Ola Maps Autocomplete API",
+  "locationiq-geocode": "LocationIQ Geocoding API",
+  "locationiq-reverse": "LocationIQ Reverse Geocoding API",
+  "locationiq-autocomplete": "LocationIQ Autocomplete API",
 };
 
 export class GoogleApiError extends Error {
@@ -81,6 +99,8 @@ export function explainGoogleError(api: GoogleApi, status: string, message = "",
   if (api.startsWith("delhivery-")) return explainIndiaProvider("delhivery", status, m);
   if (api === "mappls-geocode") return explainIndiaProvider("mappls", status, m);
   if (api.startsWith("geoapify-")) return explainGeoapify(status, m);
+  if (api.startsWith("ola-")) return explainOla(status, m);
+  if (api.startsWith("locationiq-")) return explainLocationIq(status, m);
 
   if (status === "MISSING_KEY") {
     return "GOOGLE_MAPS_API_KEY is not set. Add it in Vercel → Project → Settings → Environment Variables (or in .env.local for local development) and redeploy.";
@@ -163,6 +183,34 @@ function explainIndiaProvider(provider: "delhivery" | "mappls", status: string, 
   if (status === "HTTP_400") return `${name} said the request was invalid. Check the address text.`;
   if (status.startsWith("HTTP_5")) return `${name} had a server problem or is under maintenance. Try again later; the other services still answer.`;
   return `Unexpected response from ${name}.`;
+}
+
+function explainOla(status: string, m: string): string {
+  if (status === "TIMEOUT") return "Ola Maps didn't respond in time. Try again; the other services still answer.";
+  if (status === "NETWORK_ERROR") return "The server couldn't reach Ola Maps. Check outbound internet access.";
+  if (status === "HTTP_401" || status === "HTTP_403" || m.includes("api key") || m.includes("unauthor")) {
+    return "Ola Maps refused the key. In maps.olakrutrim.com → your project → Credentials, copy the API Key (not the client ID or secret) into OLA_MAPS_API_KEY, then redeploy. Remove any website or IP restriction from this server key.";
+  }
+  if (status === "HTTP_429") return "Ola Maps' rate limit or free monthly allowance (100,000 requests per API) was reached. Wait, or raise the limit in the Ola Maps console.";
+  if (status === "HTTP_400") return "Ola Maps said the request was invalid. Check the address text.";
+  if (status.startsWith("HTTP_5")) return "Ola Maps had a server problem. Try again later; the other services still answer.";
+  return "Unexpected response from Ola Maps.";
+}
+
+function explainLocationIq(status: string, m: string): string {
+  if (status === "TIMEOUT") return "LocationIQ didn't respond in time. Try again; the other services still answer.";
+  if (status === "NETWORK_ERROR") return "The server couldn't reach LocationIQ. Check outbound internet access.";
+  if (m.includes("not active")) return "LocationIQ says this token isn't active yet. Confirm your email from LocationIQ's sign-up message, then try again.";
+  if (status === "HTTP_401" || status === "HTTP_403" || m.includes("invalid key")) {
+    return "LocationIQ refused the token. Copy the Access Token from my.locationiq.com → Access Tokens into LOCATIONIQ_API_KEY, then redeploy.";
+  }
+  if (status === "HTTP_429") {
+    if (m.includes("day")) return "LocationIQ's free daily limit (5,000 requests) is used up. It resets tomorrow.";
+    return "LocationIQ's per-second limit (2 a second on the free plan) was hit. Try again in a moment.";
+  }
+  if (status === "HTTP_400") return "LocationIQ said the request was invalid. Check the address text.";
+  if (status.startsWith("HTTP_5")) return "LocationIQ had a server problem. Try again later; the other services still answer.";
+  return "Unexpected response from LocationIQ.";
 }
 
 function explainGeoapify(status: string, m: string): string {
