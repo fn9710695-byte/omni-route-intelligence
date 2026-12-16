@@ -11,6 +11,7 @@ export type ResultSource =
   | "screenshot_digipin" // India Post DIGIPIN shown in the screenshot or typed, decoded mathematically
   | "delhivery"
   | "mappls"
+  | "geoapify"
   | "google_geocoding"
   | "google_places"
   | "manual_adjustment";
@@ -22,6 +23,7 @@ export const SOURCE_LABEL: Record<ResultSource, string> = {
   screenshot_digipin: "India Post DIGIPIN (decoded exactly)",
   delhivery: "Delhivery Maps Geocoding",
   mappls: "Mappls (MapmyIndia) Geocoding",
+  geoapify: "Geoapify Geocoding (OpenStreetMap data)",
   google_geocoding: "Google Maps Geocoding API",
   google_places: "Google Maps Places API",
   manual_adjustment: "Manually adjusted on the map (unverified)",
@@ -195,6 +197,50 @@ export function fromMappls(m: import("@/lib/providers/mappls").MapplsResult, que
     addressComponents: m.components,
     googleStatus: null,
     partialMatch: false,
+    evidence,
+    explanation,
+  });
+}
+
+const GEOAPIFY_TYPE_TEXT: Record<string, string> = {
+  building: "Building: Geoapify matched the building",
+  amenity: "Place: Geoapify matched a named place",
+  amenity_name: "Place: Geoapify matched a place by name",
+  street: "Street: Geoapify matched the road, not the house",
+  postcode: "Postal code area only",
+  suburb: "Area only",
+  district: "District only",
+  city: "City only",
+  county: "County only",
+  state: "State only",
+  country: "Country only",
+  unknown: "Unknown match level",
+};
+
+/** Geoapify gives a result type, a match type and confidence values (0–1). */
+export function fromGeoapify(g: import("@/lib/providers/geoapify").GeoapifyResult, query: string): LocationResult {
+  const t = g.resultType;
+  const conf = g.confidence ?? 0;
+  let evidence: Evidence;
+  if ((t === "building" || t === "amenity" || t === "amenity_name") && conf >= 0.8 && (g.confidenceBuilding ?? conf) >= 0.8) evidence = "strong";
+  else if (t === "building" || t === "amenity" || t === "amenity_name" || (t === "street" && (g.confidenceStreet ?? conf) >= 0.8)) evidence = "moderate";
+  else evidence = "weak";
+  const explanation = [
+    `Geoapify matched “${query}” as a ${t.replace("_", " ")}${g.matchType ? ` (${g.matchType.replaceAll("_", " ")})` : ""}${g.confidence != null ? ` with confidence ${g.confidence.toFixed(2)}` : ""}.`,
+  ];
+  if (evidence !== "strong") explanation.push("Geoapify uses OpenStreetMap data, which often lacks Indian house numbers. Confirm or move the marker.");
+  return withDigipin({
+    source: "geoapify",
+    location: { lat: g.lat, lng: g.lon },
+    formattedAddress: g.formatted,
+    name: null,
+    placeId: g.placeId,
+    resultType: `${t.toUpperCase()}${g.matchType ? ` / ${g.matchType.toUpperCase()}` : ""}`,
+    precision: GEOAPIFY_TYPE_TEXT[t] ?? t,
+    types: [t],
+    addressComponents: g.components,
+    googleStatus: null,
+    partialMatch: g.matchType != null && g.matchType !== "full_match" && g.matchType !== "match_by_building",
     evidence,
     explanation,
   });

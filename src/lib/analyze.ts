@@ -6,6 +6,7 @@ import * as plus from "@/lib/geo/pluscode";
 import { buildQueries, extractFromText, type Extracted } from "@/lib/extract";
 import { expandGoogleShortLink, geocode, reverseGeocode, serverKey } from "@/lib/google/client";
 import { delhiveryKey, delhiveryReverse } from "@/lib/providers/delhivery";
+import { geoapifyKey, geoapifyReverse } from "@/lib/providers/geoapify";
 import { GoogleApiError } from "@/lib/google/errors";
 import { PRECISION_TEXT, withDigipin, type LocationResult } from "@/lib/result";
 import { searchAll, type ApiErr } from "@/lib/search";
@@ -34,10 +35,28 @@ const FORMAT_TEXT: Record<ParsedCoordinate["format"], string> = {
   plus_code: "a Plus Code",
 };
 
-/** Add the nearest address to an exact point: Delhivery first, Google only if configured. Optional; the point stands without it. */
+/** Geoapify's reverse result in the shape the rest of the pipeline uses. */
+export function geoapifyAsGoogle(list: import("@/lib/providers/geoapify").GeoapifyResult[] | null) {
+  if (!list) return null;
+  return {
+    status: list.length ? "OK" : "ZERO_RESULTS",
+    results: list
+      .filter((g) => g.formatted)
+      .map((g) => ({
+        formatted_address: g.formatted!,
+        place_id: g.placeId ?? "",
+        types: [g.resultType],
+        geometry: { location: { lat: g.lat, lng: g.lon }, location_type: "APPROXIMATE" as const },
+        address_components: g.components.map((c) => ({ long_name: c.long, short_name: c.short, types: c.types })),
+      })),
+  };
+}
+
+/** Add the nearest address to an exact point: Delhivery, then Geoapify, then Google if configured. Optional; the point stands without it. */
 async function addressFor(p: LatLng, errors: ApiErr[], steps: string[]) {
   const tries: Array<[string, () => Promise<{ status: string; results: import("@/lib/google/client").GGeocodeResult[] } | null>]> = [];
   if (delhiveryKey()) tries.push(["Delhivery", () => delhiveryReverse(p.lat, p.lng)]);
+  if (geoapifyKey()) tries.push(["Geoapify", async () => geoapifyAsGoogle(await geoapifyReverse(p.lat, p.lng))]);
   if (serverKey()) tries.push(["Google", () => reverseGeocode(p)]);
   for (const [name, run] of tries) {
     try {

@@ -8,6 +8,7 @@ Find coordinates from a typed address or an uploaded location screenshot.
 - **Exact, with no service needed:** coordinates, Google Maps links, Plus Codes and **India Post DIGIPINs** that are typed or shown in a screenshot. These are decoded exactly.
 - **Geocoding services, all asked in parallel:**
   - **Delhivery Maps** and **Mappls (MapmyIndia)**, the India specialists.
+  - **Geoapify**, built on OpenStreetMap data.
   - **Google Maps Platform** as the backup. Google also powers autocomplete, business search and the map.
   - Each answer is shown with its own evidence. Nothing is averaged.
 - **Customer share link (`/share`):** the customer taps once and sends their phone's exact GPS position and DIGIPIN.
@@ -48,6 +49,7 @@ Add **at least one** geocoding key. More keys give more independent answers.
 | Variable | Service | Where to get it |
 |---|---|---|
 | `DELHIVERY_MAPS_API_KEY` | Delhivery geocoding (tried first), suggestions while typing, and addresses for exact points | Delhivery Maps developer portal (delhivery.com/maps). Paste only the token, without `Bearer`. Tokens from the website's test page are temporary; ask Delhivery for a production token. |
+| `GEOAPIFY_API_KEY` | Geoapify geocoding, suggestions and addresses (after Delhivery) | myprojects.geoapify.com → create a project → API Keys. Free plan: 3,000 requests a day, 5 a second; production use on the free plan needs the visible "Powered by Geoapify" link, which the app shows next to Geoapify results and suggestions. Don't add website or IP restrictions to this server key. |
 | `MAPPLS_ACCESS_TOKEN` | Mappls geocoding | Mappls console (about.mappls.com/api). Use a static access key that allows Geocoding. Don't restrict it to an IP, because Vercel's IPs change. |
 | `GOOGLE_MAPS_API_KEY` | Google Geocoding + Places (backup, autocomplete, business names) | Google Cloud console (see below) |
 | `NEXT_PUBLIC_GOOGLE_MAPS_BROWSER_KEY` | Optional Google Map | Google Cloud console (see below). Without it, the free OpenStreetMap map is used. |
@@ -59,16 +61,17 @@ Add **at least one** geocoding key. More keys give more independent answers.
 - a Google business listing whose name matches;
 - a Delhivery result with an error radius of 50 m or less;
 - a Mappls match at house-number, building or named-place level;
+- a Geoapify building or named-place match with confidence 0.8 or higher;
 - a Google ROOFTOP result.
 
-Ties go to Delhivery, then Mappls, then Google. No coordinates are ever averaged.
+Ties go to Delhivery, then Mappls, then Geoapify, then Google. No coordinates are ever averaged.
 
-## Running without Google
+## Running without Google (Delhivery + Geoapify)
 
-Google is optional. With only `DELHIVERY_MAPS_API_KEY` set:
-- address search uses Delhivery (and Mappls, if set);
-- suggestions while typing come from Delhivery's Autosuggest API;
-- the address for exact points (DIGIPIN, GPS screenshots, a moved pin) comes from Delhivery's Reverse Geocoding API;
+Google is optional. With `DELHIVERY_MAPS_API_KEY` and `GEOAPIFY_API_KEY` set:
+- address search asks Delhivery and Geoapify together, each answer with its own evidence;
+- suggestions while typing come from Delhivery Autosuggest, or Geoapify if Delhivery fails;
+- the address for exact points (DIGIPIN, GPS screenshots, a moved pin) comes from Delhivery, then Geoapify;
 - the map is the free OpenStreetMap map, or Delhivery's tiles.
 
 To switch Google off, delete `GOOGLE_MAPS_API_KEY` and `NEXT_PUBLIC_GOOGLE_MAPS_BROWSER_KEY` in Vercel and redeploy. The **Open in Google Maps** and **Get directions** buttons are ordinary links that open the Google Maps app for navigation; they don't use a Google key.
@@ -147,14 +150,14 @@ Every route validates its input, enforces an 8 s timeout per Google call and a p
 
 ## Tests
 
-`npm test` runs 45 tests, including:
+`npm test` runs 52 tests, including:
 - Extraction of coordinates, links, Plus Codes, postal codes, place names and app detection.
 - Error explanations and result ranking.
 - DIGIPIN checked against India Post's official code.
-- Delhivery and Mappls handling, using their documented response formats.
+- Delhivery, Geoapify and Mappls handling, using their documented response formats.
 - **Real OCR on four sample screenshots** (GPS camera, Google Maps place card, shared map link, WhatsApp pin-only), run through the whole pipeline.
 
 ## What has and hasn't been tested
 
 - **Tested:** the build, every route without a key and with Google unreachable (clear errors, no fake results), upload validation, OCR and extraction, and the screens on phone and desktop.
-- **Not yet tested against the live services:** Delhivery, Mappls, Google geocoding, places, autocomplete, reverse geocoding and map rendering. They need your keys and internet access to those services. Open `/diagnostics` after adding your keys: it tests each service and names what to fix.
+- **Not yet tested against the live services:** Delhivery, Geoapify, Mappls, Google geocoding, places, autocomplete, reverse geocoding and map rendering. They need your keys and internet access to those services. Open `/diagnostics` after adding your keys: it tests each service and names what to fix.

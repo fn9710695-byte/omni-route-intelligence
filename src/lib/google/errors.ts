@@ -10,7 +10,10 @@ export type GoogleApi =
   | "delhivery-geocode"
   | "delhivery-reverse"
   | "delhivery-autosuggest"
-  | "mappls-geocode";
+  | "mappls-geocode"
+  | "geoapify-geocode"
+  | "geoapify-reverse"
+  | "geoapify-autocomplete";
 
 export const API_LABEL: Record<GoogleApi, string> = {
   geocoding: "Geocoding API",
@@ -23,6 +26,9 @@ export const API_LABEL: Record<GoogleApi, string> = {
   "delhivery-reverse": "Delhivery Maps: Reverse Geocoding",
   "delhivery-autosuggest": "Delhivery Maps: Autosuggest",
   "mappls-geocode": "Mappls (MapmyIndia): Geocoding",
+  "geoapify-geocode": "Geoapify: Geocoding",
+  "geoapify-reverse": "Geoapify: Reverse Geocoding",
+  "geoapify-autocomplete": "Geoapify: Address Autocomplete",
 };
 
 /** Name of the API to enable in Google Cloud console for each call. */
@@ -37,6 +43,9 @@ const ENABLE_NAME: Record<GoogleApi, string> = {
   "delhivery-reverse": "Delhivery Maps Reverse Geocoding API",
   "delhivery-autosuggest": "Delhivery Maps Autosuggest API",
   "mappls-geocode": "Mappls Geocoding API",
+  "geoapify-geocode": "Geoapify Geocoding API",
+  "geoapify-reverse": "Geoapify Geocoding API",
+  "geoapify-autocomplete": "Geoapify Address Autocomplete API",
 };
 
 export class GoogleApiError extends Error {
@@ -71,6 +80,7 @@ export function explainGoogleError(api: GoogleApi, status: string, message = "",
 
   if (api.startsWith("delhivery-")) return explainIndiaProvider("delhivery", status, m);
   if (api === "mappls-geocode") return explainIndiaProvider("mappls", status, m);
+  if (api.startsWith("geoapify-")) return explainGeoapify(status, m);
 
   if (status === "MISSING_KEY") {
     return "GOOGLE_MAPS_API_KEY is not set. Add it in Vercel → Project → Settings → Environment Variables (or in .env.local for local development) and redeploy.";
@@ -138,4 +148,16 @@ function explainIndiaProvider(provider: "delhivery" | "mappls", status: string, 
   if (status === "HTTP_400") return `${name} said the request was invalid. Check the address text.`;
   if (status.startsWith("HTTP_5")) return `${name} had a server problem or is under maintenance. Try again later; the other services still answer.`;
   return `Unexpected response from ${name}.`;
+}
+
+function explainGeoapify(status: string, m: string): string {
+  if (status === "TIMEOUT") return "Geoapify didn't respond in time. Try again; Delhivery still answers.";
+  if (status === "NETWORK_ERROR") return "The server couldn't reach Geoapify. Check outbound internet access.";
+  if (status === "HTTP_401" || status === "HTTP_403" || m.includes("api key") || m.includes("apikey")) {
+    return "Geoapify refused the key. Copy it again from myprojects.geoapify.com → your project → API Keys into GEOAPIFY_API_KEY. If the key has an allowed-websites or IP restriction, remove it for this server key.";
+  }
+  if (status === "HTTP_429") return "Geoapify's daily credits or rate limit (free plan: 3,000 a day, 5 a second) were used up. Wait, or upgrade the plan.";
+  if (status === "HTTP_400") return "Geoapify said the request was invalid. Check the address text.";
+  if (status.startsWith("HTTP_5")) return "Geoapify had a server problem. Try again later; Delhivery still answers.";
+  return "Unexpected response from Geoapify.";
 }

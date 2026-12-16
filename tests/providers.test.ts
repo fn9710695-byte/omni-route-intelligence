@@ -172,3 +172,71 @@ describe("Delhivery token, reverse geocoding and suggestions", () => {
     expect(a.primary?.location).toEqual({ lat: 12.935215, lng: 77.624512 }); // the point itself is unchanged
   });
 });
+
+describe("Geoapify (with Delhivery)", () => {
+  const GA = {
+    results: [
+      {
+        datasource: { sourcename: "openstreetmap" },
+        lat: 12.9181,
+        lon: 77.6003,
+        formatted: "4th Main Road, New Gurappana Palya, Bengaluru 560029, India",
+        address_line1: "4th Main Road",
+        address_line2: "New Gurappana Palya, Bengaluru 560029, India",
+        street: "4th Main Road",
+        suburb: "New Gurappana Palya",
+        city: "Bengaluru",
+        postcode: "560029",
+        state: "Karnataka",
+        country_code: "in",
+        result_type: "street",
+        place_id: "51abc",
+        rank: { confidence: 0.9, confidence_street_level: 0.9, match_type: "match_by_street" },
+      },
+    ],
+  };
+  beforeEach(() => {
+    delete process.env.MAPPLS_ACCESS_TOKEN;
+    process.env.GEOAPIFY_API_KEY = "test-geoapify";
+  });
+  afterEach(() => {
+    delete process.env.GEOAPIFY_API_KEY;
+  });
+
+  it("search uses filter=countrycode:in, format=json and apiKey; street match is moderate", async () => {
+    const f = routeFetch({ "delhivery.com/geocode": json(DELHIVERY), "geoapify.com/v1/geocode/search": json(GA) });
+    const s = await searchAll("12E 4th Main New Gurappana Palya 560029", { lat: 12.93, lng: 77.6 }, null);
+    expect(s.asked).toEqual(["Delhivery", "Geoapify"]);
+    const g = s.candidates.find((c) => c.source === "geoapify")!;
+    expect(g.location).toEqual({ lat: 12.9181, lng: 77.6003 });
+    expect(g.evidence).toBe("moderate");
+    expect(g.resultType).toBe("STREET / MATCH_BY_STREET");
+    expect(s.candidates[0].source).toBe("delhivery"); // strong (35 m) ranks first
+    const url = new URL(String(f.mock.calls.find((c) => String(c[0]).includes("geoapify"))![0]));
+    expect(url.searchParams.get("filter")).toBe("countrycode:in");
+    expect(url.searchParams.get("format")).toBe("json");
+    expect(url.searchParams.get("apiKey")).toBe("test-geoapify");
+    expect(url.searchParams.get("bias")).toBe("proximity:77.6,12.93");
+  });
+
+  it("a confident building match is strong", async () => {
+    routeFetch({
+      "delhivery.com/geocode": json({ lat: null, lng: null }),
+      "geoapify.com/v1/geocode/search": json({
+        results: [{ ...GA.results[0], result_type: "building", rank: { confidence: 0.95, confidence_building_level: 0.95, match_type: "full_match" } }],
+      }),
+    });
+    const s = await searchAll("x", null, null);
+    expect(s.candidates[0]).toMatchObject({ source: "geoapify", evidence: "strong", partialMatch: false });
+  });
+
+  it("exact points fall back to Geoapify's address when Delhivery has none", async () => {
+    routeFetch({
+      "delhivery.com/rvg": json({ status: "success", data: { status: "ZERO_RESULTS", results: [] } }),
+      "geoapify.com/v1/geocode/reverse": json({ results: [{ ...GA.results[0], formatted: "Koramangala, Bengaluru 560095, India", result_type: "suburb" }] }),
+    });
+    const a = await analyzeText("12.935215, 77.624512", null, "text");
+    expect(a.primary?.formattedAddress).toBe("Koramangala, Bengaluru 560095, India");
+    expect(a.primary?.explanation.join(" ")).toMatch(/Geoapify's nearest address/);
+  });
+});

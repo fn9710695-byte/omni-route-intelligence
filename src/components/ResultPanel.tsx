@@ -9,6 +9,7 @@ import { SOURCE_LABEL } from "@/lib/result";
 const SERVICE_BADGE: Partial<Record<LocationResult["source"], string>> = {
   delhivery: "Delhivery Maps result",
   mappls: "Mappls result",
+  geoapify: "Geoapify result",
   google_geocoding: "Google Maps result",
   google_places: "Google Maps result",
 };
@@ -248,6 +249,15 @@ export function ResultPanel({ outcome, onPickAlternative, onSearchAnother, onUpl
             Get directions
           </a>
         </div>
+
+        {r.source === "geoapify" && (
+          <p className="mt-3 text-xs text-neutral-500">
+            <a href="https://www.geoapify.com/" target="_blank" rel="noreferrer" className="underline">
+              Powered by Geoapify
+            </a>{" "}
+            · Map data © OpenStreetMap contributors
+          </p>
+        )}
 
         {r.addressComponents.length > 0 && (
           <details className="mt-4 text-sm">

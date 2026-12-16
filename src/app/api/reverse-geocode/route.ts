@@ -3,6 +3,8 @@ import { z } from "zod";
 import { reverseGeocode, serverKey } from "@/lib/google/client";
 import { GoogleApiError } from "@/lib/google/errors";
 import { delhiveryKey, delhiveryReverse } from "@/lib/providers/delhivery";
+import { geoapifyKey, geoapifyReverse } from "@/lib/providers/geoapify";
+import { geoapifyAsGoogle } from "@/lib/analyze";
 import { fromGeocoding } from "@/lib/result";
 import { badRequest, googleFailure, limited } from "@/lib/server/http";
 
@@ -10,7 +12,7 @@ export const runtime = "nodejs";
 
 const Body = z.object({ lat: z.number().min(-90).max(90), lng: z.number().min(-180).max(180) });
 
-/** Address at a point: Delhivery first, Google only as a fallback if its key is set. */
+/** Address at a point: Delhivery, then Geoapify, then Google only if its key is set. */
 export async function POST(req: Request) {
   const tooMany = limited(req, "reverse", 60);
   if (tooMany) return tooMany;
@@ -29,6 +31,16 @@ export async function POST(req: Request) {
       lastErr = e;
     }
   }
+  if (geoapifyKey()) {
+    try {
+      const r = geoapifyAsGoogle(await geoapifyReverse(p.lat, p.lng));
+      if (r && r.results.length) {
+        return NextResponse.json({ status: r.status, by: "Geoapify", results: r.results.slice(0, 5).map((g) => ({ ...fromGeocoding(g, r.status, q), placeId: null })) });
+      }
+    } catch (e) {
+      lastErr = e;
+    }
+  }
   if (serverKey()) {
     try {
       const r = await reverseGeocode(p);
@@ -38,9 +50,9 @@ export async function POST(req: Request) {
     }
   }
   if (lastErr) return googleFailure(lastErr);
-  if (!delhiveryKey() && !serverKey()) {
+  if (!delhiveryKey() && !geoapifyKey() && !serverKey()) {
     return googleFailure(
-      new GoogleApiError("reverse-geocoding", "MISSING_KEY", "No address service is configured", null, "Add DELHIVERY_MAPS_API_KEY in Vercel → Settings → Environment Variables, then redeploy."),
+      new GoogleApiError("reverse-geocoding", "MISSING_KEY", "No address service is configured", null, "Add DELHIVERY_MAPS_API_KEY or GEOAPIFY_API_KEY in Vercel → Settings → Environment Variables, then redeploy."),
     );
   }
   return NextResponse.json({ status: "ZERO_RESULTS", by: null, results: [] });

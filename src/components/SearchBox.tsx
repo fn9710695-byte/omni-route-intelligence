@@ -75,14 +75,22 @@ export const SearchBox = forwardRef<SearchHandle, Props>(function SearchBox({ bu
     setText(label);
     setItems([]);
     // A Delhivery suggestion without a point: look the text up instead.
-    if (s.placeId.startsWith("dl:") && !s.location) {
+    if ((s.placeId.startsWith("dl:") || s.placeId.startsWith("ga:")) && !s.location) {
       onSearch(label);
       return;
     }
     onBusy(true);
     try {
       const r = s.location
-        ? await postJson<{ result: LocationResult | null }>("/api/places-search", { action: "pick", main: s.main, secondary: s.secondary, type: s.type, lat: s.location.lat, lng: s.location.lng })
+        ? await postJson<{ result: LocationResult | null }>("/api/places-search", {
+              action: "pick",
+              main: s.main,
+              secondary: s.secondary,
+              type: s.type,
+              provider: s.placeId.startsWith("ga:") ? "Geoapify" : "Delhivery",
+              lat: s.location.lat,
+              lng: s.location.lng,
+            })
         : await postJson<{ result: LocationResult | null }>("/api/places-search", { action: "details", placeId: s.placeId, sessionToken: session.current });
       onPicked(r.result, label);
     } catch (e) {
@@ -155,7 +163,15 @@ export const SearchBox = forwardRef<SearchHandle, Props>(function SearchBox({ bu
               </button>
             </li>
           ))}
-          {provider && <li className="px-4 py-1.5 text-right text-[11px] text-neutral-400">Suggestions by {provider}</li>}
+          {provider === "Geoapify" ? (
+            <li className="px-4 py-1.5 text-right text-[11px] text-neutral-500">
+              <a href="https://www.geoapify.com/" target="_blank" rel="noreferrer" className="underline">
+                Powered by Geoapify
+              </a>
+            </li>
+          ) : (
+            provider && <li className="px-4 py-1.5 text-right text-[11px] text-neutral-400">Suggestions by {provider}</li>
+          )}
         </ul>
       )}
       {acError && <p className="mt-1.5 text-xs text-neutral-500">Suggestions unavailable. Press Search to look it up anyway.</p>}

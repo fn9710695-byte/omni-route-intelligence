@@ -3,8 +3,9 @@ import { haversineM, type LatLng } from "@/lib/geo/basics";
 import { geocode, serverKey, textSearch } from "@/lib/google/client";
 import { GoogleApiError } from "@/lib/google/errors";
 import { delhiveryGeocode, delhiveryKey } from "@/lib/providers/delhivery";
+import { geoapifyKey, geoapifySearch } from "@/lib/providers/geoapify";
 import { mapplsGeocode, mapplsKey } from "@/lib/providers/mappls";
-import { fromDelhivery, fromGeocoding, fromMappls, fromPlace, nameAppearsIn, type LocationResult } from "@/lib/result";
+import { fromDelhivery, fromGeoapify, fromGeocoding, fromMappls, fromPlace, nameAppearsIn, type LocationResult } from "@/lib/result";
 
 export type ApiErr = ReturnType<GoogleApiError["toJSON"]>;
 
@@ -19,7 +20,7 @@ export interface SearchOutcome {
 }
 
 export function configuredServices() {
-  return { delhivery: !!delhiveryKey(), mappls: !!mapplsKey(), google: !!serverKey() };
+  return { delhivery: !!delhiveryKey(), geoapify: !!geoapifyKey(), mappls: !!mapplsKey(), google: !!serverKey() };
 }
 
 /**
@@ -47,6 +48,19 @@ export async function searchAll(query: string, bias: LatLng | null, placeName: s
         (d) => {
           steps.push(d ? `Delhivery placed it${d.errorRadiusM != null ? ` (error radius ${Math.round(d.errorRadiusM)} m)` : ""}.` : "Delhivery found no match.");
           if (d) candidates.push(fromDelhivery(d, query));
+        },
+        keep,
+      ),
+    );
+  }
+  if (svc.geoapify) {
+    asked.push("Geoapify");
+    jobs.push(
+      geoapifySearch(query, bias).then(
+        (list) => {
+          const rs = list ?? [];
+          steps.push(`Geoapify returned ${rs.length} match(es).`);
+          for (const g of rs) candidates.push(fromGeoapify(g, query));
         },
         keep,
       ),
@@ -103,7 +117,7 @@ export async function searchAll(query: string, bias: LatLng | null, placeName: s
         "MISSING_KEY",
         "No geocoding service is configured",
         null,
-        "Add at least one key: DELHIVERY_MAPS_API_KEY, MAPPLS_ACCESS_TOKEN or GOOGLE_MAPS_API_KEY (Vercel → Settings → Environment Variables), then redeploy.",
+        "Add at least one key: DELHIVERY_MAPS_API_KEY, GEOAPIFY_API_KEY, MAPPLS_ACCESS_TOKEN or GOOGLE_MAPS_API_KEY (Vercel → Settings → Environment Variables), then redeploy.",
       ).toJSON(),
     );
   }
@@ -120,7 +134,8 @@ const SOURCE_RANK: Record<string, number> = {
   google_places: 0, // a named business that matched is the most specific thing a search can return
   delhivery: 1,
   mappls: 2,
-  google_geocoding: 3,
+  geoapify: 3,
+  google_geocoding: 4,
 };
 
 /**

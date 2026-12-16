@@ -4,6 +4,7 @@ import { API_LABEL, GoogleApiError, type GoogleApi } from "@/lib/google/errors";
 import { limited } from "@/lib/server/http";
 import { delhiveryAutosuggest, delhiveryGeocode, delhiveryKey, delhiveryReverse } from "@/lib/providers/delhivery";
 import { mapplsGeocode, mapplsKey } from "@/lib/providers/mappls";
+import { geoapifyAutocomplete, geoapifyKey, geoapifyReverse, geoapifySearch } from "@/lib/providers/geoapify";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -45,7 +46,15 @@ export async function GET(req: Request) {
   const browserKeySet = !!process.env.NEXT_PUBLIC_GOOGLE_MAPS_BROWSER_KEY?.trim();
   const dKey = delhiveryKey();
   const mKey = mapplsKey();
+  const gaKey = geoapifyKey();
   const jobs: Array<Promise<Check>> = [];
+  if (gaKey) {
+    jobs.push(
+      check("geoapify-geocode", async () => ((await geoapifySearch("MG Road, Bengaluru 560001", null))?.length ? "OK" : "ZERO_RESULTS")),
+      check("geoapify-reverse", async () => ((await geoapifyReverse(12.9756, 77.6066))?.length ? "OK" : "ZERO_RESULTS")),
+      check("geoapify-autocomplete", async () => ((await geoapifyAutocomplete("Koramangala", null))?.length ? "OK" : "ZERO_RESULTS")),
+    );
+  }
   if (dKey) {
     jobs.push(
       check("delhivery-geocode", async () => ((await delhiveryGeocode("MG Road, Bengaluru 560001")) ? "OK" : "NO_MATCH")),
@@ -82,6 +91,7 @@ export async function GET(req: Request) {
     serverKey: keyHint(key),
     delhivery: dKey ? keyHint(dKey) : null,
     mappls: mKey ? keyHint(mKey) : null,
+    geoapify: gaKey ? keyHint(gaKey) : null,
     browserKeySet,
     checks,
     checkedAt: new Date().toISOString(),

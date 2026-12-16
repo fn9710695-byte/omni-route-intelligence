@@ -3,6 +3,7 @@ import { z } from "zod";
 import { autocomplete, placeDetails, serverKey, textSearch } from "@/lib/google/client";
 import { GoogleApiError } from "@/lib/google/errors";
 import { delhiveryAutosuggest, delhiveryKey } from "@/lib/providers/delhivery";
+import { geoapifyAutocomplete, geoapifyKey } from "@/lib/providers/geoapify";
 import { fromPlace, nameAppearsIn, withDigipin } from "@/lib/result";
 import { badRequest, googleFailure, limited } from "@/lib/server/http";
 
@@ -19,6 +20,7 @@ const Body = z.discriminatedUnion("action", [
     main: z.string().max(200),
     secondary: z.string().max(300),
     type: z.string().max(40).optional(),
+    provider: z.enum(["Delhivery", "Geoapify"]).optional(),
     lat: z.number().min(-90).max(90),
     lng: z.number().min(-180).max(180),
   }),
@@ -43,33 +45,52 @@ export async function POST(req: Request) {
             suggestions: list.map((s) => ({ placeId: `dl:${s.id}`, main: s.main, secondary: s.secondary, location: s.location, type: s.type })),
           });
         } catch (e) {
+          if (!geoapifyKey() && !serverKey()) throw e;
+        }
+      }
+      if (geoapifyKey()) {
+        try {
+          const list = (await geoapifyAutocomplete(b.input, b.bias ?? null)) ?? [];
+          return NextResponse.json({
+            status: "OK",
+            provider: "Geoapify",
+            suggestions: list.map((g, i) => ({
+              placeId: `ga:${g.placeId ?? i}`,
+              main: g.addressLine1 ?? g.formatted ?? "",
+              secondary: g.addressLine2 ?? "",
+              location: { lat: g.lat, lng: g.lon },
+              type: g.resultType,
+            })),
+          });
+        } catch (e) {
           if (!serverKey()) throw e;
         }
       }
       if (!serverKey()) {
-        throw new GoogleApiError("delhivery-autosuggest", "MISSING_KEY", "No suggestion service is configured", null, "Add DELHIVERY_MAPS_API_KEY to get suggestions while typing. Press Search to look up an address anyway.");
+        throw new GoogleApiError("delhivery-autosuggest", "MISSING_KEY", "No suggestion service is configured", null, "Add DELHIVERY_MAPS_API_KEY or GEOAPIFY_API_KEY to get suggestions while typing. Press Search to look up an address anyway.");
       }
       return NextResponse.json({ status: "OK", provider: "Google", suggestions: await autocomplete(b.input, b.sessionToken, b.bias ?? null) });
     }
     if (b.action === "pick") {
-      const isPlace = ["building", "poi", "landmark"].includes((b.type ?? "").toLowerCase());
+      const provider = b.provider ?? "Delhivery";
+      const isPlace = ["building", "poi", "landmark", "amenity", "amenity_name"].includes((b.type ?? "").toLowerCase());
       return NextResponse.json({
         status: "OK",
         result: withDigipin({
-          source: "delhivery",
+          source: provider === "Geoapify" ? "geoapify" : "delhivery",
           location: { lat: b.lat, lng: b.lng },
           formattedAddress: [b.main, b.secondary].filter(Boolean).join(", "),
           name: b.main || null,
           placeId: null,
           resultType: "AUTOSUGGEST",
-          precision: isPlace ? "Delhivery's listed point for this building or place" : "Delhivery's point for this area or street",
+          precision: isPlace ? `${provider}'s listed point for this building or place` : `${provider}'s point for this area or street`,
           types: b.type ? [b.type] : [],
           addressComponents: [],
           googleStatus: null,
           partialMatch: false,
           evidence: isPlace ? "moderate" : "weak",
           explanation: [
-            `You picked the Delhivery suggestion “${b.main}”. The point is Delhivery's listed location for this ${b.type || "place"}.`,
+            `You picked the ${provider} suggestion “${b.main}”. The point is ${provider}'s listed location for this ${(b.type || "place").replace("_", " ")}.`,
             "For a big building or area, the door can be some distance away. Drag the pin, or ask the customer for their exact location.",
           ],
         }),
