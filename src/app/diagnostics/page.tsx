@@ -1,0 +1,147 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import { Header } from "@/components/Header";
+import { BROWSER_KEY, MAP_ID, loadGoogleMaps, onMapsAuthFailure } from "@/lib/client/googleMaps";
+
+interface Check {
+  label: string;
+  ok: boolean;
+  status: string;
+  httpStatus: number | null;
+  message: string;
+  hint: string;
+  ms: number;
+}
+interface Diag {
+  serverKey: { length: number; endsWith: string; looksLikeGoogleKey: boolean } | null;
+  browserKeySet: boolean;
+  checks: Check[];
+  checkedAt: string;
+}
+
+export default function Diagnostics() {
+  const [diag, setDiag] = useState<Diag | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [js, setJs] = useState<{ ok: boolean | null; msg: string }>({ ok: null, msg: "Checking…" });
+
+  const run = useCallback(async () => {
+    setLoading(true);
+    setErr(null);
+    try {
+      const r = await fetch("/api/diagnostics", { cache: "no-store" });
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.error ?? `HTTP ${r.status}`);
+      setDiag(j);
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    run();
+    if (!BROWSER_KEY) {
+      setJs({ ok: false, msg: "NEXT_PUBLIC_GOOGLE_MAPS_BROWSER_KEY is not set, so the browser can't load the map." });
+      return;
+    }
+    const off = onMapsAuthFailure((m) => setJs({ ok: false, msg: m }));
+    loadGoogleMaps()
+      .then(async () => {
+        // A tiny hidden map confirms the key is accepted (auth failures arrive via gm_authFailure).
+        const div = document.createElement("div");
+        div.style.cssText = "width:10px;height:10px;position:absolute;left:-9999px";
+        document.body.appendChild(div);
+        const { Map } = (await google.maps.importLibrary("maps")) as google.maps.MapsLibrary;
+        new Map(div, { center: { lat: 12.97, lng: 77.59 }, zoom: 12, mapId: MAP_ID });
+        setTimeout(() => {
+          setJs((s) => (s.ok === false ? s : { ok: true, msg: `Loaded (version ${google.maps.version}).` }));
+          div.remove();
+        }, 2500);
+      })
+      .catch((e) => setJs({ ok: false, msg: (e as Error).message }));
+    return () => {
+      off();
+    };
+  }, [run]);
+
+  const Row = ({ label, ok, children }: { label: string; ok: boolean | null; children: React.ReactNode }) => (
+    <li className="flex gap-3 border-t border-neutral-100 py-3 first:border-t-0">
+      <span className={`mt-1 size-3 shrink-0 rounded-full ${ok === null ? "bg-neutral-300" : ok ? "bg-omni" : "bg-red-600"}`} aria-hidden />
+      <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+        <p className="font-semibold">
+          {label} <span className="sr-only">{ok === null ? "checking" : ok ? "working" : "problem"}</span>
+        </p>
+        <div className="text-sm text-neutral-700">{children}</div>
+      </div>
+    </li>
+  );
+
+  return (
+    <div className="min-h-dvh">
+      <Header active="diagnostics" />
+      <main className="mx-auto max-w-3xl space-y-6 p-4">
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <h1 className="text-2xl font-extrabold tracking-tight">API diagnostics</h1>
+            <p className="text-sm text-neutral-600">Live checks against Google Maps Platform with your configured keys. Keys are never shown in full.</p>
+          </div>
+          <button onClick={run} disabled={loading} className="min-h-11 rounded-xl bg-omni px-4 font-semibold text-white disabled:opacity-50">
+            {loading ? "Checking…" : "Run checks again"}
+          </button>
+        </div>
+
+        {err && <p className="rounded-xl bg-red-50 p-3 text-sm text-red-800">Diagnostics failed: {err}</p>}
+
+        <ul className="rounded-2xl border border-neutral-200 px-4">
+          <Row label="Server key (GOOGLE_MAPS_API_KEY)" ok={diag ? !!diag.serverKey : null}>
+            {!diag
+              ? "Checking…"
+              : diag.serverKey
+                ? `Configured: ${diag.serverKey.length} characters, ending in “${diag.serverKey.endsWith}”.${diag.serverKey.looksLikeGoogleKey ? "" : " It doesn't look like a Google API key (they start with AIza and are 39 characters)."}`
+                : "Not set. Add GOOGLE_MAPS_API_KEY in Vercel → Settings → Environment Variables (or .env.local), then redeploy."}
+          </Row>
+          {diag?.checks.map((c) => (
+            <Row key={c.label} label={c.label} ok={c.ok}>
+              <p>
+                Status <code className="rounded bg-neutral-100 px-1">{c.status}</code>
+                {c.httpStatus ? ` · HTTP ${c.httpStatus}` : ""} · {c.ms} ms
+              </p>
+              {c.message && <p className="text-red-700">{c.message}</p>}
+              <p>{c.hint}</p>
+            </Row>
+          ))}
+          <Row label="Browser key (NEXT_PUBLIC_GOOGLE_MAPS_BROWSER_KEY)" ok={!!BROWSER_KEY}>
+            {BROWSER_KEY ? "Configured." : "Not set. The map needs a browser key restricted to your website."}
+          </Row>
+          <Row label="Maps JavaScript API (in this browser)" ok={js.ok}>
+            {js.msg}
+          </Row>
+        </ul>
+
+        <section className="space-y-3 text-sm text-neutral-800">
+          <h2 className="text-lg font-bold">Fixing common errors</h2>
+          <dl className="space-y-3">
+            {[
+              ["REQUEST_DENIED / PERMISSION_DENIED", "The API isn't enabled, billing is off, or the key's restrictions block it. Enable the API in Google Cloud console → APIs & Services → Library, check Billing, and check the key's restrictions."],
+              ["API_KEY_INVALID", "The key is wrong or deleted. Copy it again from APIs & Services → Credentials."],
+              ["OVER_QUERY_LIMIT / RESOURCE_EXHAUSTED", "Quota or rate limit reached. Wait, or raise quotas under APIs & Services → Quotas."],
+              ["ZERO_RESULTS", "Not an error: Google found no match. Add locality, city or postal code."],
+              ["Billing not enabled", "Link a billing account to the project in Google Cloud console → Billing. Google Maps Platform needs billing even within the free usage."],
+              ["API not enabled", "Enable Geocoding API, Places API (New) and Maps JavaScript API for the project."],
+              ["Key restrictions", "Server key: restrict by API only (Geocoding API, Places API (New)); no website or IP restriction. Browser key: restrict to your website(s) and Maps JavaScript API only."],
+            ].map(([t, d]) => (
+              <div key={t}>
+                <dt className="font-semibold">{t}</dt>
+                <dd className="text-neutral-600">{d}</dd>
+              </div>
+            ))}
+          </dl>
+          {diag && <p className="text-xs text-neutral-500">Last checked {new Date(diag.checkedAt).toLocaleString()}.</p>}
+        </section>
+      </main>
+    </div>
+  );
+}

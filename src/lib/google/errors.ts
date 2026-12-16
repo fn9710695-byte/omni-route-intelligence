@@ -1,0 +1,103 @@
+// Turns Google Maps Platform error responses into plain explanations and fixes.
+
+export type GoogleApi = "geocoding" | "reverse-geocoding" | "places-autocomplete" | "places-text-search" | "place-details" | "maps-javascript";
+
+export const API_LABEL: Record<GoogleApi, string> = {
+  geocoding: "Geocoding API",
+  "reverse-geocoding": "Geocoding API (reverse)",
+  "places-autocomplete": "Places API (New): Autocomplete",
+  "places-text-search": "Places API (New): Text Search",
+  "place-details": "Places API (New): Place Details",
+  "maps-javascript": "Maps JavaScript API",
+};
+
+/** Name of the API to enable in Google Cloud console for each call. */
+const ENABLE_NAME: Record<GoogleApi, string> = {
+  geocoding: "Geocoding API",
+  "reverse-geocoding": "Geocoding API",
+  "places-autocomplete": "Places API (New)",
+  "places-text-search": "Places API (New)",
+  "place-details": "Places API (New)",
+  "maps-javascript": "Maps JavaScript API",
+};
+
+export class GoogleApiError extends Error {
+  constructor(
+    public api: GoogleApi,
+    /** Google status, e.g. REQUEST_DENIED, OVER_QUERY_LIMIT, PERMISSION_DENIED, TIMEOUT, NETWORK_ERROR. */
+    public status: string,
+    public googleMessage: string,
+    public httpStatus: number | null,
+    public hint: string,
+  ) {
+    super(`${API_LABEL[api]}: ${status}${googleMessage ? ` – ${googleMessage}` : ""}`);
+    this.name = "GoogleApiError";
+  }
+
+  toJSON() {
+    return {
+      api: this.api,
+      apiLabel: API_LABEL[this.api],
+      status: this.status,
+      message: this.googleMessage,
+      httpStatus: this.httpStatus,
+      hint: this.hint,
+    };
+  }
+}
+
+/** Work out what went wrong and how to fix it, from Google's status, message and error reason. */
+export function explainGoogleError(api: GoogleApi, status: string, message = "", reason = ""): string {
+  const m = `${message} ${reason}`.toLowerCase();
+  const enable = ENABLE_NAME[api];
+
+  if (status === "MISSING_KEY") {
+    return "GOOGLE_MAPS_API_KEY is not set. Add it in Vercel → Project → Settings → Environment Variables (or in .env.local for local development) and redeploy.";
+  }
+  if (m.includes("billing")) {
+    return "Billing is not enabled on the Google Cloud project for this key. Open Google Cloud console → Billing, link a billing account to the project, then try again.";
+  }
+  if (m.includes("api_key_invalid") || m.includes("api key not valid") || m.includes("provided api key is invalid") || m.includes("invalid api key")) {
+    return "The API key is invalid. Copy the key again from Google Cloud console → APIs & Services → Credentials and update GOOGLE_MAPS_API_KEY.";
+  }
+  if (m.includes("referer") || m.includes("referrer") || m.includes("http_referrer_blocked")) {
+    return "The key has a website (HTTP referrer) restriction, which blocks server requests. Use a separate server key with no website restriction, limited by API instead (see README → Keys).";
+  }
+  if (m.includes("ip address") || m.includes("ip_address_blocked")) {
+    return "The key has an IP address restriction that doesn't include this server. Vercel servers don't have fixed IPs, so restrict the server key by API instead of by IP.";
+  }
+  if (
+    m.includes("not authorized to use this api") ||
+    m.includes("not activated") ||
+    m.includes("service_disabled") ||
+    m.includes("has not been used in project") ||
+    m.includes("is disabled") ||
+    m.includes("api_key_service_blocked") ||
+    m.includes("blocked")
+  ) {
+    return `${enable} is not enabled for this key. In Google Cloud console → APIs & Services → Library, enable "${enable}". If the key has API restrictions, also add ${enable} to the key's allowed APIs.`;
+  }
+  switch (status) {
+    case "REQUEST_DENIED":
+    case "PERMISSION_DENIED":
+      return `Google refused the request. Check that "${enable}" is enabled, billing is on, and the key's restrictions allow it.`;
+    case "OVER_QUERY_LIMIT":
+    case "RESOURCE_EXHAUSTED":
+      return "The key is over its quota or rate limit. Wait a minute, or raise the quota in Google Cloud console → APIs & Services → Quotas.";
+    case "OVER_DAILY_LIMIT":
+      return "The daily limit was reached, or billing/the key has a problem. Check billing and quotas in Google Cloud console.";
+    case "INVALID_REQUEST":
+    case "INVALID_ARGUMENT":
+      return "Google said the request was invalid. This is a bug in the request; check the server log.";
+    case "ZERO_RESULTS":
+      return "Google found no match. Add a locality, city or postal code, or try the business name.";
+    case "TIMEOUT":
+      return "Google didn't respond in time. Check the network and try again.";
+    case "NETWORK_ERROR":
+      return "The server couldn't reach Google. Check outbound internet access from the server.";
+    case "UNKNOWN_ERROR":
+      return "Google had a temporary problem. Try again.";
+    default:
+      return "Unexpected response from Google. See the message for details.";
+  }
+}
