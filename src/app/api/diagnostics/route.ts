@@ -42,6 +42,8 @@ function keyHint(k: string | null) {
 export async function GET(req: Request) {
   const tooMany = limited(req, "diagnostics", 6);
   if (tooMany) return tooMany;
+  // Delhivery's public gateway allows 50 requests a day, so the full Delhivery check is opt-in.
+  const full = new URL(req.url).searchParams.get("full") === "1";
   const key = serverKey();
   const browserKeySet = !!process.env.NEXT_PUBLIC_GOOGLE_MAPS_BROWSER_KEY?.trim();
   const dKey = delhiveryKey();
@@ -56,11 +58,13 @@ export async function GET(req: Request) {
     );
   }
   if (dKey) {
-    jobs.push(
-      check("delhivery-geocode", async () => ((await delhiveryGeocode("MG Road, Bengaluru 560001")) ? "OK" : "NO_MATCH")),
-      check("delhivery-reverse", async () => ((await delhiveryReverse(12.9756, 77.6066))?.results.length ? "OK" : "ZERO_RESULTS")),
-      check("delhivery-autosuggest", async () => ((await delhiveryAutosuggest("Koramangala", null))?.length ? "OK" : "ZERO_RESULTS")),
-    );
+    jobs.push(check("delhivery-geocode", async () => ((await delhiveryGeocode("MG Road, Bengaluru 560001")) ? "OK" : "NO_MATCH")));
+    if (full) {
+      jobs.push(
+        check("delhivery-reverse", async () => ((await delhiveryReverse(12.9756, 77.6066))?.results.length ? "OK" : "ZERO_RESULTS")),
+        check("delhivery-autosuggest", async () => ((await delhiveryAutosuggest("Koramangala", null))?.length ? "OK" : "ZERO_RESULTS")),
+      );
+    }
   }
   if (mKey) {
     jobs.push(
@@ -93,6 +97,7 @@ export async function GET(req: Request) {
     mappls: mKey ? keyHint(mKey) : null,
     geoapify: gaKey ? keyHint(gaKey) : null,
     browserKeySet,
+    fullDelhiveryCheck: full,
     checks,
     checkedAt: new Date().toISOString(),
   });

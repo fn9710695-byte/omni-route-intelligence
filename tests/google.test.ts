@@ -41,3 +41,14 @@ describe("ranking and evidence", () => {
     expect(nameAppearsIn("Forum Mall", "waleed ventures")).toBe(false);
   });
 });
+
+describe("Delhivery 401 details (from its API spec)", () => {
+  it.each([
+    ['{"detail":"Token has expired"}', "HTTP_401", /expired/],
+    ['{"detail":"Missing or invalid Authorization header"}', "HTTP_401", /missing or badly formatted/],
+    ['{"detail":"Invalid token"}', "HTTP_401", /doesn't accept this token/],
+    ["", "HTTP_429", /50 requests per 24 hours/],
+  ])("%s", (body, status, re) => {
+    expect(explainGoogleError("delhivery-geocode", status, body)).toMatch(re);
+  });
+});

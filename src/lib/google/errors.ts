@@ -139,6 +139,21 @@ function explainIndiaProvider(provider: "delhivery" | "mappls", status: string, 
   const envVar = provider === "delhivery" ? "DELHIVERY_MAPS_API_KEY" : "MAPPLS_ACCESS_TOKEN";
   if (status === "TIMEOUT") return `${name} didn't respond in time. Try again; the other services still answer.`;
   if (status === "NETWORK_ERROR") return `The server couldn't reach ${name}. Check outbound internet access.`;
+  if (provider === "delhivery") {
+    // Delhivery's gateway explains 401s with one of three details (per its API spec).
+    if (m.includes("expired")) {
+      return `Delhivery says the token has expired. Get a new token from the Delhivery Maps portal, put it in ${envVar}, and redeploy. Tokens from the website's test page last about a day; ask Delhivery for a long-lived production token.`;
+    }
+    if (m.includes("missing or invalid authorization")) {
+      return `Delhivery says the token is missing or badly formatted. In ${envVar}, paste only the token (the long text starting with eyJ that has two dots in it), with no quotes, spaces or the word Bearer, then redeploy.`;
+    }
+    if (m.includes("invalid token")) {
+      return `Delhivery doesn't accept this token. Check you copied the whole token into ${envVar} (it's long, starts with eyJ and has two dots). If it came from the website's "Run" test page, it may only work there: ask Delhivery for a production API token.`;
+    }
+    if (status === "HTTP_429") {
+      return "Delhivery's daily limit was reached (its public gateway allows 50 requests per 24 hours per user). Wait for the limit to reset, or ask Delhivery for a higher limit.";
+    }
+  }
   if (status === "HTTP_401" || status === "HTTP_403" || m.includes("unauthor") || m.includes("forbidden") || m.includes("token")) {
     return provider === "mappls"
       ? `Mappls refused the key. Check ${envVar} in the Mappls console: the key must be active, allowed for Geocoding, and not restricted to an IP or domain that excludes this server. A 403 can also mean the daily/hourly limit was reached.`

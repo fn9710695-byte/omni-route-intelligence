@@ -25,6 +25,7 @@ interface Diag {
   browserKeySet: boolean;
   checks: Check[];
   checkedAt: string;
+  fullDelhiveryCheck?: boolean;
 }
 
 export default function Diagnostics() {
@@ -33,11 +34,11 @@ export default function Diagnostics() {
   const [err, setErr] = useState<string | null>(null);
   const [js, setJs] = useState<{ ok: boolean | null; msg: string }>({ ok: null, msg: "Checking…" });
 
-  const run = useCallback(async () => {
+  const run = useCallback(async (full = false) => {
     setLoading(true);
     setErr(null);
     try {
-      const r = await fetch("/api/diagnostics", { cache: "no-store" });
+      const r = await fetch(`/api/diagnostics${full ? "?full=1" : ""}`, { cache: "no-store" });
       const j = await r.json();
       if (!r.ok) throw new Error(j.error ?? `HTTP ${r.status}`);
       setDiag(j);
@@ -92,12 +93,24 @@ export default function Diagnostics() {
             <h1 className="text-2xl font-extrabold tracking-tight">API diagnostics</h1>
             <p className="text-sm text-neutral-600">Live checks against Delhivery, Geoapify, Mappls and Google Maps Platform with your configured keys. Keys are never shown in full.</p>
           </div>
-          <button onClick={run} disabled={loading} className="min-h-11 rounded-xl bg-omni px-4 font-semibold text-white disabled:opacity-50">
-            {loading ? "Checking…" : "Run checks again"}
-          </button>
+          <div className="flex flex-wrap gap-2">
+            <button onClick={() => run(false)} disabled={loading} className="min-h-11 rounded-xl bg-omni px-4 font-semibold text-white disabled:opacity-50">
+              {loading ? "Checking…" : "Run checks again"}
+            </button>
+            {diag?.delhivery && (
+              <button onClick={() => run(true)} disabled={loading} className="min-h-11 rounded-xl border border-neutral-300 px-4 font-semibold hover:border-omni disabled:opacity-50">
+                Also check Delhivery reverse + autosuggest
+              </button>
+            )}
+          </div>
         </div>
 
         {err && <p className="rounded-xl bg-red-50 p-3 text-sm text-red-800">Diagnostics failed: {err}</p>}
+        {diag?.delhivery && (
+          <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">
+            Delhivery&rsquo;s public gateway allows 50 requests per 24 hours. Each check here uses 1 (or 3 with the extra button), and each address search uses 1.
+          </p>
+        )}
 
         <ul className="rounded-2xl border border-neutral-200 px-4">
           <Row label="Delhivery Maps (DELHIVERY_MAPS_API_KEY), optional" ok={diag ? (diag.delhivery ? true : null) : null}>
