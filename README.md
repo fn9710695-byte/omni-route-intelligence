@@ -31,7 +31,11 @@ Screenshot text is read by Tesseract OCR running inside the app, so no extra ser
   - The evidence behind the result, in plain words. There are no accuracy percentages, no averaging, and agreement between results is never treated as proof.
   - Other matches.
   - Buttons: copy coordinates, copy address, open in Google Maps, get directions, search another location, upload another screenshot.
-- **Map:** Google Map with map, satellite and hybrid views and zoom. Drag the pin or tap the map to adjust it. Adjusted points are labelled **Manually adjusted · unverified** and show the nearest Google address.
+- **Map:**
+  - **Free OpenStreetMap map by default** (OpenFreeMap tiles, no key, no sign-up). It only draws the map; every location still comes from Delhivery, Mappls, Google or the screenshot.
+  - **Delhivery's map tiles** with `NEXT_PUBLIC_MAP_STYLE=delhivery`. The server fetches them with your Delhivery token, so it stays hidden. The tile size used is 256 px; this setting hasn't been tested live yet.
+  - **A Google Map** (with map, satellite and hybrid views) if you set a Google browser key.
+  - On every map: drag the pin or tap the map to adjust it. Adjusted points are labelled **Manually adjusted · unverified** and show the nearest Google address.
 - **Diagnostics** (`/diagnostics`):
   - Live checks of Geocoding, reverse geocoding, Places Text Search, Places Autocomplete and the Maps JavaScript API in your browser.
   - The HTTP status, Google's status and message, and the fix for each problem.
@@ -46,7 +50,8 @@ Add **at least one** geocoding key. More keys give more independent answers.
 | `DELHIVERY_MAPS_API_KEY` | Delhivery Maps geocoding (tried first) | Delhivery Maps developer portal (delhivery.com/maps) |
 | `MAPPLS_ACCESS_TOKEN` | Mappls geocoding | Mappls console (about.mappls.com/api). Use a static access key that allows Geocoding. Don't restrict it to an IP, because Vercel's IPs change. |
 | `GOOGLE_MAPS_API_KEY` | Google Geocoding + Places (backup, autocomplete, business names) | Google Cloud console (see below) |
-| `NEXT_PUBLIC_GOOGLE_MAPS_BROWSER_KEY` | The map | Google Cloud console (see below) |
+| `NEXT_PUBLIC_GOOGLE_MAPS_BROWSER_KEY` | Optional Google Map | Google Cloud console (see below). Without it, the free OpenStreetMap map is used. |
+| `NEXT_PUBLIC_MAP_STYLE` | Optional: choose the map | `osm` (free OpenStreetMap), `delhivery` (Delhivery tiles through this server, using your Delhivery token) or `google` |
 
 **About Mappls coordinates:** the public Mappls REST docs show geocoding returning an `eLoc` place code and a match level, but no latitude/longitude, while Mappls' SDK docs do show coordinates. The app reads coordinates whenever Mappls includes them. If your plan doesn't include them, matches are listed as notes instead of being placed on the map, and `/diagnostics` shows **OK_BUT_NO_COORDINATES**. In that case, ask Mappls API support (apisupport@mappls.com) to enable coordinates.
 
@@ -75,7 +80,7 @@ The spec asks for one Google Maps API key. That works for everything the **serve
 | `NEXT_PUBLIC_GOOGLE_MAPS_BROWSER_KEY` | The map in the browser | **Website restrictions:** `https://your-app.vercel.app/*` (and `http://localhost:3000/*` for local testing). **API restriction:** Maps JavaScript API. |
 | `NEXT_PUBLIC_GOOGLE_MAP_ID` (optional) | Map style and draggable markers | A Map ID from Google Cloud console → Map Management. Leave empty to use Google's `DEMO_MAP_ID`, which is fine for testing. |
 
-Without the browser key, everything still works except the map itself.
+Without the browser key, the app uses the free OpenStreetMap map instead.
 
 ## Google Cloud setup (once)
 

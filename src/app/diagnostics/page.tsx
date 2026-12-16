@@ -4,6 +4,8 @@ import { useCallback, useEffect, useState } from "react";
 import { Header } from "@/components/Header";
 import { BROWSER_KEY, MAP_ID, loadGoogleMaps, onMapsAuthFailure } from "@/lib/client/googleMaps";
 
+const MAP_STYLE = process.env.NEXT_PUBLIC_MAP_STYLE?.trim().toLowerCase() || "";
+
 interface Check {
   label: string;
   ok: boolean;
@@ -46,10 +48,7 @@ export default function Diagnostics() {
 
   useEffect(() => {
     run();
-    if (!BROWSER_KEY) {
-      setJs({ ok: false, msg: "NEXT_PUBLIC_GOOGLE_MAPS_BROWSER_KEY is not set, so the browser can't load the map." });
-      return;
-    }
+    if (!BROWSER_KEY) return;
     const off = onMapsAuthFailure((m) => setJs({ ok: false, msg: m }));
     loadGoogleMaps()
       .then(async () => {
@@ -124,12 +123,18 @@ export default function Diagnostics() {
               <p>{c.hint}</p>
             </Row>
           ))}
-          <Row label="Browser key (NEXT_PUBLIC_GOOGLE_MAPS_BROWSER_KEY)" ok={!!BROWSER_KEY}>
-            {BROWSER_KEY ? "Configured." : "Not set. The map needs a browser key restricted to your website."}
+          <Row label="Map" ok={true}>
+            {MAP_STYLE === "delhivery"
+              ? "Delhivery map tiles, through this server (uses DELHIVERY_MAPS_API_KEY)."
+              : MAP_STYLE === "osm" || (!BROWSER_KEY && MAP_STYLE !== "google")
+                ? "Free OpenStreetMap map (OpenFreeMap). No key needed."
+                : "Google Map (uses NEXT_PUBLIC_GOOGLE_MAPS_BROWSER_KEY)."}
           </Row>
-          <Row label="Maps JavaScript API (in this browser)" ok={js.ok}>
-            {js.msg}
-          </Row>
+          {BROWSER_KEY && (
+            <Row label="Maps JavaScript API (in this browser)" ok={js.ok}>
+              {js.msg}
+            </Row>
+          )}
         </ul>
 
         <section className="space-y-3 text-sm text-neutral-800">

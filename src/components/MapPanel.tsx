@@ -5,6 +5,15 @@ import { useEffect, useRef, useState } from "react";
 import type { LatLng } from "@/lib/geo/basics";
 import { BROWSER_KEY, MAP_ID, loadGoogleMaps, onMapsAuthFailure } from "@/lib/client/googleMaps";
 import type { LocationResult } from "@/lib/client/types";
+import { OpenMap, type OpenMapKind } from "./OpenMap";
+
+/**
+ * Which map to draw. NEXT_PUBLIC_MAP_STYLE can force "google", "delhivery" or "osm".
+ * Default: Google when a browser key is set, otherwise free OpenStreetMap (no key).
+ */
+const STYLE = (process.env.NEXT_PUBLIC_MAP_STYLE?.trim().toLowerCase() || "") as "" | "google" | "delhivery" | "osm";
+const OPEN_KIND: OpenMapKind | null =
+  STYLE === "delhivery" ? "delhivery" : STYLE === "osm" ? "osm" : STYLE === "google" ? null : BROWSER_KEY ? null : "osm";
 
 interface Props {
   primary: LocationResult | null;
@@ -15,7 +24,12 @@ interface Props {
 
 const INDIA = { lat: 20.5937, lng: 78.9629 };
 
-export function MapPanel({ primary, alternatives, onAdjust, onPickAlternative }: Props) {
+export function MapPanel(props: Props) {
+  if (OPEN_KIND) return <OpenMap kind={OPEN_KIND} {...props} />;
+  return <GoogleMap {...props} />;
+}
+
+function GoogleMap({ primary, alternatives, onAdjust, onPickAlternative }: Props) {
   const el = useRef<HTMLDivElement>(null);
   const mapRef = useRef<google.maps.Map | null>(null);
   const markerRef = useRef<google.maps.marker.AdvancedMarkerElement | null>(null);
@@ -130,7 +144,7 @@ export function MapPanel({ primary, alternatives, onAdjust, onPickAlternative }:
   }
   return (
     <div className="relative h-full min-h-72">
-      <div ref={el} className="absolute inset-0" aria-label="Map" />
+      <div ref={el} className="h-full min-h-72 w-full" aria-label="Map" />
       {!ready && <div className="absolute inset-0 grid place-items-center bg-neutral-50 text-sm font-semibold text-neutral-500">Loading Google Map…</div>}
       {ready && primary && (
         <p className="pointer-events-none absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full bg-black/75 px-3 py-1.5 text-xs font-medium text-white">
