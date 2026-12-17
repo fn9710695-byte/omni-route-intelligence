@@ -1,5 +1,5 @@
 // One result shape for every source, so the dashboard shows the same fields
-// whether the point came from Google or from the screenshot itself.
+// whether the point came from a geocoding service or from the screenshot itself.
 
 import type { LatLng } from "@/lib/geo/basics";
 import { encodeDigipin } from "@/lib/geo/digipin";
@@ -9,33 +9,25 @@ export type ResultSource =
   | "screenshot_map_link" // pin inside a Google Maps link shown in the screenshot
   | "screenshot_plus_code" // Plus Code shown in the screenshot, decoded mathematically
   | "screenshot_digipin" // India Post DIGIPIN shown in the screenshot or typed, decoded mathematically
-  | "delhivery"
-  | "mappls"
   | "geoapify"
   | "ola_maps"
   | "locationiq"
   | "tomtom"
   | "opencage"
   | "nominatim"
-  | "google_geocoding"
-  | "google_places"
   | "manual_adjustment";
 
 export const SOURCE_LABEL: Record<ResultSource, string> = {
   screenshot_coordinates: "Coordinates shown in the screenshot",
-  screenshot_map_link: "Pin from a Google Maps link in the screenshot",
+  screenshot_map_link: "Pin from a map link in the screenshot",
   screenshot_plus_code: "Plus Code shown in the screenshot",
   screenshot_digipin: "India Post DIGIPIN (decoded exactly)",
-  delhivery: "Delhivery Maps Geocoding",
-  mappls: "Mappls (MapmyIndia) Geocoding",
   geoapify: "Geoapify Geocoding (OpenStreetMap data)",
   ola_maps: "Ola Maps Geocoding",
   locationiq: "LocationIQ Geocoding (OpenStreetMap data)",
   tomtom: "TomTom Geocoding",
   opencage: "OpenCage Geocoding (open data)",
   nominatim: "OpenStreetMap Nominatim",
-  google_geocoding: "Google Maps Geocoding API",
-  google_places: "Google Maps Places API",
   manual_adjustment: "Manually adjusted on the map (unverified)",
 };
 
@@ -58,8 +50,8 @@ export interface LocationResult {
   precision: string;
   types: string[];
   addressComponents: AddressComponent[];
-  /** Status Google returned for the call that produced this result, or null when Google wasn't asked. */
-  googleStatus: string | null;
+  /** Status of the service call that produced this result, or null when no service was asked. */
+  serviceStatus: string | null;
   partialMatch: boolean;
   evidence: Evidence;
   explanation: string[];
@@ -75,139 +67,36 @@ export function withDigipin<T extends Omit<LocationResult, "digipin"> & { digipi
 }
 
 export const PRECISION_TEXT: Record<string, string> = {
-  ROOFTOP: "Rooftop: Google matched the exact building",
+  ROOFTOP: "Rooftop: matched the exact building",
   RANGE_INTERPOLATED: "Range interpolated: estimated between two points on the street",
   GEOMETRIC_CENTER: "Geometric centre: the centre of a road or area",
   APPROXIMATE: "Approximate: only the general area",
-  PLACE: "Place listing: Google's pin for this business or place",
   SCREENSHOT: "As shown in the screenshot",
   DIGIPIN: "DIGIPIN cell, about 4 m × 4 m",
   MANUAL: "Set by hand on the map",
 };
 
-export function fromGeocoding(r: import("@/lib/google/client").GGeocodeResult, status: string, query: string): LocationResult {
+/** An address a service gave for a point (reverse geocoding), labelled with that service. */
+export function fromAddress(r: import("@/lib/address").AddressResult, source: ResultSource, status: string, query: string): LocationResult {
   const lt = r.geometry.location_type;
-  const explanation: string[] = [`Google Geocoding returned location type ${lt} for “${query}”.`];
-  let evidence: Evidence = lt === "ROOFTOP" ? "strong" : lt === "RANGE_INTERPOLATED" ? "moderate" : "weak";
-  if (r.partial_match) {
-    explanation.push("Google marked this as a partial match: it did not match every part of the query, so check the address.");
-    evidence = "weak";
-  }
+  const by = SOURCE_LABEL[source];
+  const explanation: string[] = [`${by} gave this address for ${query}.`];
   if (lt === "GEOMETRIC_CENTER" || lt === "APPROXIMATE") {
-    explanation.push("The point is a centre or approximate position, not a specific door. Confirm or move the marker.");
+    explanation.push("The address describes the area around the point, not necessarily the exact door.");
   }
   return withDigipin({
-    source: "google_geocoding",
+    source,
     location: r.geometry.location,
     formattedAddress: r.formatted_address,
     name: null,
-    placeId: r.place_id,
+    placeId: r.place_id || null,
     resultType: lt,
     precision: PRECISION_TEXT[lt] ?? lt,
     types: r.types ?? [],
     addressComponents: (r.address_components ?? []).map((c) => ({ long: c.long_name, short: c.short_name, types: c.types })),
-    googleStatus: status,
-    partialMatch: !!r.partial_match,
-    evidence,
-    explanation,
-  });
-}
-
-export function fromPlace(p: import("@/lib/google/client").GPlace, how: string, nameMatched: boolean | null): LocationResult | null {
-  if (!p.location) return null;
-  const name = p.displayName?.text ?? null;
-  const explanation = [`${how} returned Google's listed pin for “${name ?? p.formattedAddress ?? p.id}”.`];
-  let evidence: Evidence = "moderate";
-  if (nameMatched === true) {
-    explanation.push("The place name matches the name in your search.");
-    evidence = "strong";
-  } else if (nameMatched === false) {
-    explanation.push("The place name does not clearly match your search. Check it is the right place.");
-    evidence = "weak";
-  }
-  return withDigipin({
-    source: "google_places",
-    location: { lat: p.location.latitude, lng: p.location.longitude },
-    formattedAddress: p.formattedAddress ?? null,
-    name,
-    placeId: p.id,
-    resultType: "PLACE",
-    precision: PRECISION_TEXT.PLACE,
-    types: p.types ?? [],
-    addressComponents: (p.addressComponents ?? []).map((c) => ({ long: c.longText, short: c.shortText, types: c.types })),
-    googleStatus: "OK",
+    serviceStatus: status,
     partialMatch: false,
-    evidence,
-    explanation,
-  });
-}
-
-/** Delhivery reports its own error radius in metres; evidence follows it directly. */
-export function fromDelhivery(d: import("@/lib/providers/delhivery").DelhiveryGeocode, query: string): LocationResult {
-  const r = d.errorRadiusM;
-  const evidence: Evidence = r != null && r <= 50 ? "strong" : r != null && r <= 250 ? "moderate" : "weak";
-  const explanation = [
-    `Delhivery Maps placed “${query}” ${r != null ? `with an error radius of ${Math.round(r)} m` : "without an error radius"}. Delhivery's geocoder is trained on its own delivery history.`,
-  ];
-  if (evidence !== "strong") explanation.push("That radius covers more than one building. Confirm or move the marker.");
-  return withDigipin({
-    source: "delhivery",
-    location: { lat: d.lat, lng: d.lng },
-    formattedAddress: null,
-    name: null,
-    placeId: null,
-    resultType: r != null ? `ERROR_RADIUS_${Math.round(r)}M` : "NO_ERROR_RADIUS",
-    precision: r != null ? `Within about ${Math.round(r)} m (Delhivery's error radius)` : "Unknown (no error radius returned)",
-    types: [],
-    addressComponents: d.pincode ? [{ long: d.pincode, short: d.pincode, types: ["postal_code"] }] : [],
-    googleStatus: null,
-    partialMatch: false,
-    evidence,
-    explanation,
-  });
-}
-
-const MAPPLS_LEVEL_TEXT: Record<string, string> = {
-  houseNumber: "House number: Mappls matched the exact house",
-  houseName: "Building name: Mappls matched the building",
-  poi: "Place: Mappls matched a named place",
-  street: "Street: Mappls matched the road, not the house",
-  subSubLocality: "Neighbourhood only",
-  subLocality: "Area only",
-  locality: "Locality only",
-  village: "Village only",
-  subDistrict: "Sub-district only",
-  district: "District only",
-  city: "City only",
-  state: "State only",
-  pincode: "Postal code area only",
-};
-
-/** Mappls gives a match level and a confidence score. Returns null if Mappls sent no coordinates. */
-export function fromMappls(m: import("@/lib/providers/mappls").MapplsResult, query: string): LocationResult | null {
-  if (m.lat == null || m.lng == null) return null;
-  const level = m.geocodeLevel ?? "unknown";
-  let evidence: Evidence = ["houseNumber", "houseName", "poi"].includes(level) ? "strong" : level === "street" ? "moderate" : "weak";
-  const explanation = [
-    `Mappls matched “${query}” at ${level} level${m.confidenceScore != null ? ` with confidence score ${m.confidenceScore}` : ""}${m.eLoc ? ` (Mappls eLoc ${m.eLoc})` : ""}.`,
-  ];
-  if (m.confidenceScore != null && m.confidenceScore < 0.5 && evidence !== "weak") {
-    evidence = evidence === "strong" ? "moderate" : "weak";
-    explanation.push("Mappls' confidence score is low, so treat this match with care.");
-  }
-  return withDigipin({
-    source: "mappls",
-    location: { lat: m.lat, lng: m.lng },
-    formattedAddress: m.formattedAddress,
-    name: null,
-    placeId: m.eLoc,
-    resultType: level.toUpperCase(),
-    precision: MAPPLS_LEVEL_TEXT[level] ?? level,
-    types: [],
-    addressComponents: m.components,
-    googleStatus: null,
-    partialMatch: false,
-    evidence,
+    evidence: lt === "ROOFTOP" ? "strong" : lt === "RANGE_INTERPOLATED" ? "moderate" : "weak",
     explanation,
   });
 }
@@ -249,14 +138,14 @@ export function fromGeoapify(g: import("@/lib/providers/geoapify").GeoapifyResul
     precision: GEOAPIFY_TYPE_TEXT[t] ?? t,
     types: [t],
     addressComponents: g.components,
-    googleStatus: null,
+    serviceStatus: null,
     partialMatch: g.matchType != null && g.matchType !== "full_match" && g.matchType !== "match_by_building",
     evidence,
     explanation,
   });
 }
 
-/** Rough check that a Google place name appears in what the user typed or the screenshot showed. */
+/** Rough check that a place name appears in what the user typed or the screenshot showed. */
 export function nameAppearsIn(name: string | null | undefined, text: string): boolean {
   if (!name) return false;
   const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9 ]+/g, " ").replace(/\s+/g, " ").trim();
@@ -265,21 +154,6 @@ export function nameAppearsIn(name: string | null | undefined, text: string): bo
   const hay = norm(text);
   const hits = words.filter((w) => hay.includes(w)).length;
   return hits / words.length >= 0.6;
-}
-
-/** Ola Maps answers in Google's shape; judge it the same way, but label it as Ola's. */
-export function fromOla(r: import("@/lib/google/client").GGeocodeResult, query: string): LocationResult {
-  const base = fromGeocoding(r, "OK", query);
-  const lt = r.geometry.location_type;
-  const explanation = [`Ola Maps returned location type ${lt} for “${query}”.`];
-  if (base.evidence !== "strong") explanation.push("The point may be a street or area centre rather than a door. Confirm or move the marker.");
-  return {
-    ...base,
-    source: "ola_maps",
-    googleStatus: null,
-    precision: (PRECISION_TEXT[lt] ?? lt).replace("Google matched", "Ola Maps matched"),
-    explanation,
-  };
 }
 
 const LOCATIONIQ_PLACE_CLASSES = new Set(["building", "amenity", "shop", "office", "tourism", "craft", "healthcare", "leisure"]);
@@ -300,7 +174,7 @@ export function fromLocationIq(g: import("@/lib/providers/locationiq").LocationI
     precision: isPlace ? "Building or named place (OpenStreetMap)" : `Area or street: ${g.osmType.replace("_", " ")}`,
     types: [g.osmType],
     addressComponents: g.components,
-    googleStatus: null,
+    serviceStatus: null,
     partialMatch: false,
     evidence,
     explanation,
@@ -325,7 +199,7 @@ export function fromTomTom(g: import("@/lib/providers/tomtom").TomTomResult, que
     precision: t === "Point Address" ? "Point address: TomTom matched the building's address" : t === "POI" ? "Place: TomTom's point for this business or place" : `${t}: not a specific door`,
     types: [t],
     addressComponents: g.components,
-    googleStatus: null,
+    serviceStatus: null,
     partialMatch: score > 0 && score < 0.8,
     evidence,
     explanation,
@@ -346,7 +220,7 @@ export function fromOpenCage(g: import("@/lib/providers/opencage").OpenCageResul
     precision: isPlace ? "Building or house number (open data)" : `Area or street: ${g.type.replace("_", " ")}`,
     types: [g.type],
     addressComponents: g.components,
-    googleStatus: null,
+    serviceStatus: null,
     partialMatch: false,
     evidence,
     explanation: [
@@ -365,4 +239,13 @@ export function fromNominatim(g: import("@/lib/providers/locationiq").LocationIq
     placeId: g.placeId ? `osm:${g.placeId}` : null,
     explanation: [`OpenStreetMap Nominatim matched “${query}” as ${g.osmClass}/${g.osmType}. It was asked only because no other service found a match.`, r.explanation[1]],
   };
+}
+
+/** Ola Maps: judged by the location type it reports, like any address result, and labelled as Ola's. */
+export function fromOla(r: import("@/lib/address").AddressResult, query: string): LocationResult {
+  const base = fromAddress(r, "ola_maps", "OK", query);
+  const lt = r.geometry.location_type;
+  const explanation = [`Ola Maps matched “${query}” with location type ${lt}.`];
+  if (base.evidence !== "strong") explanation.push("The point may be a street or area centre rather than a door. Confirm or move the marker.");
+  return { ...base, serviceStatus: null, precision: (PRECISION_TEXT[lt] ?? lt).replace("matched", "Ola Maps matched"), explanation };
 }

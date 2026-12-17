@@ -2,21 +2,17 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import type { GoogleErr, LocationResult, Outcome } from "@/lib/client/types";
+import type { ServiceErr, LocationResult, Outcome } from "@/lib/client/types";
 import { formatDigipin } from "@/lib/geo/digipin";
 import { SOURCE_LABEL } from "@/lib/result";
 
 const SERVICE_BADGE: Partial<Record<LocationResult["source"], string>> = {
-  delhivery: "Delhivery Maps result",
-  mappls: "Mappls result",
   geoapify: "Geoapify result",
   ola_maps: "Ola Maps result",
   locationiq: "LocationIQ result",
   tomtom: "TomTom result",
   opencage: "OpenCage result",
   nominatim: "OpenStreetMap result",
-  google_geocoding: "Google Maps result",
-  google_places: "Google Maps result",
 };
 
 /** Message the rider sends the customer; the /share page captures the phone's GPS with permission. */
@@ -80,7 +76,7 @@ function useCopy() {
   };
 }
 
-export function GoogleErrors({ errors }: { errors: GoogleErr[] }) {
+export function ServiceErrors({ errors }: { errors: ServiceErr[] }) {
   if (!errors.length) return null;
   const seen = new Set<string>();
   const unique = errors.filter((e) => (seen.has(e.apiLabel + e.status) ? false : (seen.add(e.apiLabel + e.status), true)));
@@ -129,8 +125,8 @@ export function ResultPanel({ outcome, onPickAlternative, onSearchAnother, onUpl
   if (!r) {
     return (
       <section className="space-y-3" aria-live="polite">
-        <GoogleErrors errors={outcome.googleErrors} />
-        {!outcome.googleErrors.length && (
+        <ServiceErrors errors={outcome.serviceErrors} />
+        {!outcome.serviceErrors.length && (
           <div className="rounded-xl border border-neutral-200 p-4">
             <p className="font-semibold">No location found for {outcome.kind === "screenshot" ? "this screenshot" : `“${outcome.label}”`}</p>
             <p className="mt-1 text-sm text-neutral-600">
@@ -210,10 +206,10 @@ export function ResultPanel({ outcome, onPickAlternative, onSearchAnother, onUpl
           </div>
           <div>
             <dt className="text-neutral-500">Lookup status</dt>
-            <dd className="font-medium">{r.googleStatus ?? (r.source === "delhivery" || r.source === "mappls" ? "OK" : "No service used for this point")}</dd>
+            <dd className="font-medium">{r.serviceStatus ?? (r.source.startsWith("screenshot") || r.source === "manual_adjustment" ? "No service used for this point" : "OK")}</dd>
           </div>
           <div className="col-span-2">
-            <dt className="text-neutral-500">{r.source === "mappls" ? "Mappls eLoc" : r.source.startsWith("google") ? "Google Maps place ID" : "Place ID"}</dt>
+            <dt className="text-neutral-500">Place ID</dt>
             <dd className="break-all font-mono text-xs">{r.placeId ?? "Not available"}</dd>
           </div>
         </dl>
@@ -238,12 +234,12 @@ export function ResultPanel({ outcome, onPickAlternative, onSearchAnother, onUpl
             {done === "a" ? "Copied" : "Copy address"}
           </button>
           <a
-            href={`https://www.google.com/maps/search/?api=1&query=${lat},${lng}`}
+            href={`https://www.openstreetmap.org/?mlat=${lat}&mlon=${lng}#map=19/${lat}/${lng}`}
             target="_blank"
             rel="noreferrer"
             className="flex min-h-11 items-center justify-center rounded-xl border border-neutral-300 px-3 text-sm font-semibold hover:border-omni"
           >
-            Open in Google Maps
+            Open in OpenStreetMap
           </a>
           <a
             href={`https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}`}
@@ -251,7 +247,7 @@ export function ResultPanel({ outcome, onPickAlternative, onSearchAnother, onUpl
             rel="noreferrer"
             className="flex min-h-11 items-center justify-center rounded-xl border border-neutral-300 px-3 text-sm font-semibold hover:border-omni"
           >
-            Get directions
+            Directions (Google Maps app)
           </a>
         </div>
 
@@ -341,7 +337,7 @@ export function ResultPanel({ outcome, onPickAlternative, onSearchAnother, onUpl
       )}
 
       <Notes items={outcome.notes} />
-      <GoogleErrors errors={outcome.googleErrors} />
+      <ServiceErrors errors={outcome.serviceErrors} />
       {outcome.screenshot && <ScreenshotDetails info={outcome.screenshot} />}
       {actions}
     </section>

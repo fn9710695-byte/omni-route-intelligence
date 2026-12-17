@@ -1,29 +1,29 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi, afterAll } from "vitest";
 vi.mock("server-only", () => ({}));
-delete process.env.GOOGLE_MAPS_API_KEY; // these tests run with no Google key on purpose
+for (const k of ["LOCATIONIQ_API_KEY", "GEOAPIFY_API_KEY", "TOMTOM_API_KEY", "OPENCAGE_API_KEY", "NOMINATIM_ENABLED"]) delete process.env[k]; // these tests run with no keys on purpose
 
 import { analyzeText } from "@/lib/analyze";
 import { ocr, sniffImageType } from "@/lib/ocr";
 
 const fx = (n: string) => readFileSync(new URL(`./fixtures/${n}`, import.meta.url));
 
-describe("screenshot pipeline (real OCR, no Google key)", () => {
+describe("screenshot pipeline (real OCR, no keys)", () => {
   it("validates file types by content", () => {
     expect(sniffImageType(fx("gps-camera.png"))).toBe("image/png");
     expect(sniffImageType(Buffer.from("not an image at all"))).toBeNull();
   });
 
-  it("GPS camera photo → screenshot-provided coordinates, Google error reported, not faked", async () => {
+  it("GPS camera photo → screenshot-provided coordinates, missing key reported, not faked", async () => {
     const { text } = await ocr(fx("gps-camera.png"));
     const a = await analyzeText(text, null);
     expect(a.primary?.source).toBe("screenshot_coordinates");
     expect(a.primary?.location).toEqual({ lat: 12.935215, lng: 77.624512 });
-    expect(a.primary?.googleStatus).toBeNull();
+    expect(a.primary?.serviceStatus).toBeNull();
     expect(a.primary?.formattedAddress).toBeNull();
     expect(a.primary?.digipin).toMatch(/^[23456789CJKLMPFT]{10}$/);
-    // A missing Google key only means no address is added; the exact point stands.
-    expect(a.googleErrors).toEqual([]);
+    // A missing key only means no address is added; the exact point stands.
+    expect(a.serviceErrors).toEqual([]);
     expect(a.steps.join(" ")).toMatch(/No address added/);
   });
 
@@ -34,15 +34,15 @@ describe("screenshot pipeline (real OCR, no Google key)", () => {
     expect(a.primary?.location).toEqual({ lat: 12.978412, lng: 77.640843 });
   });
 
-  it("Google Maps place card → queries built, no result without Google, error explained", async () => {
+  it("Google Maps place card → queries built, no result without keys, error explained", async () => {
     const { text } = await ocr(fx("google-maps-place.png"));
     const a = await analyzeText(text, null);
     expect(a.extracted.placeName).toBe("Waleed Ventures");
     expect(a.queries[0]).toContain("Waleed Ventures");
     expect(a.queries[0]).toContain("560029");
     expect(a.primary).toBeNull();
-    expect(a.googleErrors.map((e) => e.status)).toContain("MISSING_KEY");
-    expect(a.googleErrors[0].hint).toMatch(/OLA_MAPS_API_KEY, LOCATIONIQ_API_KEY, GEOAPIFY_API_KEY, TOMTOM_API_KEY, OPENCAGE_API_KEY/);
+    expect(a.serviceErrors.map((e) => e.status)).toContain("MISSING_KEY");
+    expect(a.serviceErrors[0].hint).toMatch(/LOCATIONIQ_API_KEY, GEOAPIFY_API_KEY, TOMTOM_API_KEY or OPENCAGE_API_KEY/);
   });
 
   it("pin-only WhatsApp screen → no pretend location, clear warning", async () => {

@@ -7,7 +7,7 @@ import "server-only";
 //   - must be switchable off without a software update (NOMINATIM_ENABLED); access can be withdrawn.
 // So this app uses it only when it is switched on, only as a last resort when no other service
 // found anything, never for suggestions, one request at a time, with a cache.
-import { GoogleApiError, explainGoogleError, type GoogleApi } from "@/lib/google/errors";
+import { ServiceError, explainServiceError, type ServiceApi } from "@/lib/errors";
 import { normalizeLocationIq, type LocationIqResult } from "@/lib/providers/locationiq";
 
 const BASE = "https://nominatim.openstreetmap.org";
@@ -47,7 +47,7 @@ export function _clearNominatimForTests() {
   last = 0;
 }
 
-async function call(api: GoogleApi, path: string, params: Record<string, string>): Promise<LocationIqResult[] | null> {
+async function call(api: ServiceApi, path: string, params: Record<string, string>): Promise<LocationIqResult[] | null> {
   if (!nominatimEnabled()) return null;
   const qs = new URLSearchParams({ ...params, format: "jsonv2", addressdetails: "1", "accept-language": "en" });
   const url = `${BASE}/${path}?${qs}`;
@@ -61,14 +61,14 @@ async function call(api: GoogleApi, path: string, params: Record<string, string>
       res = await fetch(url, { signal: ctrl.signal, cache: "no-store", headers: { "User-Agent": userAgent() } });
     } catch (e) {
       const status = (e as Error).name === "AbortError" ? "TIMEOUT" : "NETWORK_ERROR";
-      throw new GoogleApiError(api, status, (e as Error).message, null, explainGoogleError(api, status));
+      throw new ServiceError(api, status, (e as Error).message, null, explainServiceError(api, status));
     } finally {
       clearTimeout(t);
     }
     const text = await res.text();
     if (!res.ok) {
       const status = `HTTP_${res.status}`;
-      throw new GoogleApiError(api, status, text.slice(0, 200), res.status, explainGoogleError(api, status, text.slice(0, 200)));
+      throw new ServiceError(api, status, text.slice(0, 200), res.status, explainServiceError(api, status, text.slice(0, 200)));
     }
     let body: any = null;
     try {

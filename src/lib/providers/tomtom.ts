@@ -8,7 +8,7 @@ import "server-only";
 //       → { addresses: [{ address: {...}, position: "lat,lon" }] }
 //   GET https://api.tomtom.com/search/2/search/{query}.json?key=&typeahead=true&countrySet=IN  (fuzzy search, for suggestions)
 // Free: 20,000 geocoding and 20,000 reverse geocoding requests a month (per TomTom's developer pricing).
-import { GoogleApiError, explainGoogleError, type GoogleApi } from "@/lib/google/errors";
+import { ServiceError, explainServiceError, type ServiceApi } from "@/lib/errors";
 
 const BASE = "https://api.tomtom.com/search/2";
 const TIMEOUT_MS = 8000;
@@ -68,7 +68,7 @@ export function normalizeTomTom(r: Record<string, any>): TomTomResult | null {
   };
 }
 
-async function call(api: GoogleApi, path: string, params: Record<string, string>): Promise<any | null> {
+async function call(api: ServiceApi, path: string, params: Record<string, string>): Promise<any | null> {
   const key = tomtomKey();
   if (!key) return null;
   const qs = new URLSearchParams({ ...params, key, language: "en-GB" });
@@ -79,7 +79,7 @@ async function call(api: GoogleApi, path: string, params: Record<string, string>
     res = await fetch(`${BASE}/${path}?${qs}`, { signal: ctrl.signal, cache: "no-store" });
   } catch (e) {
     const status = (e as Error).name === "AbortError" ? "TIMEOUT" : "NETWORK_ERROR";
-    throw new GoogleApiError(api, status, (e as Error).message, null, explainGoogleError(api, status));
+    throw new ServiceError(api, status, (e as Error).message, null, explainServiceError(api, status));
   } finally {
     clearTimeout(t);
   }
@@ -94,7 +94,7 @@ async function call(api: GoogleApi, path: string, params: Record<string, string>
     const status = `HTTP_${res.status}`;
     // Never echo the URL: it carries the key.
     const message = String(body?.errorText ?? body?.detailedError?.message ?? body?.error?.description ?? text.slice(0, 200));
-    throw new GoogleApiError(api, status, message, res.status, explainGoogleError(api, status, message));
+    throw new ServiceError(api, status, message, res.status, explainServiceError(api, status, message));
   }
   return body ?? {};
 }

@@ -8,8 +8,8 @@ import "server-only";
 //       → { status, predictions: [{ description, place_id, geometry: { location: { lat, lng } }, structured_formatting, types }] }
 // Free allowance: 100,000 requests per API per month (maps.olakrutrim.com/pricing).
 // Field names are read defensively: anything missing is left out rather than guessed.
-import type { GGeocodeResult } from "@/lib/google/client";
-import { GoogleApiError, explainGoogleError, type GoogleApi } from "@/lib/google/errors";
+import type { AddressResult } from "@/lib/address";
+import { ServiceError, explainServiceError, type ServiceApi } from "@/lib/errors";
 
 const BASE = "https://api.olamaps.io/places/v1";
 const TIMEOUT_MS = 8000;
@@ -32,8 +32,8 @@ const n = (v: unknown) => {
   return typeof x === "number" && Number.isFinite(x) ? x : null;
 };
 
-/** Ola results follow Google's shape; keep only ones with a real point. */
-export function normalizeOla(r: Record<string, any>): GGeocodeResult | null {
+/** Ola results follow a Google-style shape; keep only ones with a real point. */
+export function normalizeOla(r: Record<string, any>): AddressResult | null {
   const loc = r?.geometry?.location ?? {};
   const lat = n(loc.lat);
   const lng = n(loc.lng ?? loc.lon);
@@ -43,14 +43,14 @@ export function normalizeOla(r: Record<string, any>): GGeocodeResult | null {
     formatted_address: r.formatted_address ?? r.name ?? "",
     place_id: r.place_id ?? "",
     types: Array.isArray(r.types) ? r.types : [],
-    geometry: { location: { lat, lng }, location_type: (["ROOFTOP", "RANGE_INTERPOLATED", "GEOMETRIC_CENTER"].includes(lt) ? lt : "APPROXIMATE") as GGeocodeResult["geometry"]["location_type"] },
+    geometry: { location: { lat, lng }, location_type: (["ROOFTOP", "RANGE_INTERPOLATED", "GEOMETRIC_CENTER"].includes(lt) ? lt : "APPROXIMATE") as AddressResult["geometry"]["location_type"] },
     address_components: Array.isArray(r.address_components)
       ? r.address_components.map((c: any) => ({ long_name: String(c.long_name ?? ""), short_name: String(c.short_name ?? c.long_name ?? ""), types: Array.isArray(c.types) ? c.types : [] }))
       : [],
-  } as GGeocodeResult;
+  } as AddressResult;
 }
 
-async function call(api: GoogleApi, path: string, params: Record<string, string>): Promise<any | null> {
+async function call(api: ServiceApi, path: string, params: Record<string, string>): Promise<any | null> {
   const key = olaKey();
   if (!key) return null;
   const qs = new URLSearchParams({ ...params, api_key: key });
@@ -61,7 +61,7 @@ async function call(api: GoogleApi, path: string, params: Record<string, string>
     res = await fetch(`${BASE}/${path}?${qs}`, { signal: ctrl.signal, cache: "no-store", headers: { "X-Request-Id": crypto.randomUUID() } });
   } catch (e) {
     const status = (e as Error).name === "AbortError" ? "TIMEOUT" : "NETWORK_ERROR";
-    throw new GoogleApiError(api, status, (e as Error).message, null, explainGoogleError(api, status));
+    throw new ServiceError(api, status, (e as Error).message, null, explainServiceError(api, status));
   } finally {
     clearTimeout(t);
   }
@@ -76,24 +76,24 @@ async function call(api: GoogleApi, path: string, params: Record<string, string>
     const status = `HTTP_${res.status}`;
     // Never echo the URL: it carries the key.
     const message = String(body?.message ?? body?.error_message ?? body?.error ?? text.slice(0, 200));
-    throw new GoogleApiError(api, status, message, res.status, explainGoogleError(api, status, message));
+    throw new ServiceError(api, status, message, res.status, explainServiceError(api, status, message));
   }
   return body ?? {};
 }
 
-export async function olaGeocode(address: string, bias: { lat: number; lng: number } | null): Promise<GGeocodeResult[] | null> {
+export async function olaGeocode(address: string, bias: { lat: number; lng: number } | null): Promise<AddressResult[] | null> {
   const p: Record<string, string> = { address: address.slice(0, 500), language: "English" };
   if (bias) p.bounds = `${bias.lat - 0.3},${bias.lng - 0.3}|${bias.lat + 0.3},${bias.lng + 0.3}`;
   const j = await call("ola-geocode", "geocode", p);
   if (!j) return null;
-  return ((j.geocodingResults ?? j.results ?? []) as any[]).map(normalizeOla).filter(Boolean).slice(0, 3) as GGeocodeResult[];
+  return ((j.geocodingResults ?? j.results ?? []) as any[]).map(normalizeOla).filter(Boolean).slice(0, 3) as AddressResult[];
 }
 
-export async function olaReverse(lat: number, lng: number): Promise<{ status: string; results: GGeocodeResult[] } | null> {
+export async function olaReverse(lat: number, lng: number): Promise<{ status: string; results: AddressResult[] } | null> {
   const j = await call("ola-reverse", "reverse-geocode", { latlng: `${lat},${lng}` });
   if (!j) return null;
-  const results = ((j.results ?? []) as any[]).map(normalizeOla).filter(Boolean) as GGeocodeResult[];
-  return { status: results.length ? "OK" : "ZERO_RESULTS", results };
+  const results = ((j.results ?? []) as any[]).map(normalizeOla).filter(Boolean) as AddressResult[];
+  return { status: results.length ? "OK" : "ZERO_RESULTS", results } as import("@/lib/address").AddressOutcome;
 }
 
 export async function olaAutocomplete(input: string, bias: { lat: number; lng: number } | null): Promise<OlaSuggestion[] | null> {

@@ -7,7 +7,7 @@ import "server-only";
 //      housenumber, street, suburb, city, postcode, state, country_code,
 //      rank: { confidence, confidence_city_level, confidence_street_level, confidence_building_level, match_type } }] }
 // Free plan: 3,000 credits/day; production use on the free plan needs a visible "Powered by Geoapify" link.
-import { GoogleApiError, explainGoogleError, type GoogleApi } from "@/lib/google/errors";
+import { ServiceError, explainServiceError, type ServiceApi } from "@/lib/errors";
 
 const BASE = "https://api.geoapify.com/v1/geocode";
 const TIMEOUT_MS = 8000;
@@ -64,7 +64,7 @@ export function normalizeGeoapify(r: Record<string, any>): GeoapifyResult | null
   };
 }
 
-async function call(api: GoogleApi, path: string, params: Record<string, string>): Promise<GeoapifyResult[] | null> {
+async function call(api: ServiceApi, path: string, params: Record<string, string>): Promise<GeoapifyResult[] | null> {
   const key = geoapifyKey();
   if (!key) return null;
   const qs = new URLSearchParams({ ...params, format: "json", lang: "en", apiKey: key });
@@ -75,7 +75,7 @@ async function call(api: GoogleApi, path: string, params: Record<string, string>
     res = await fetch(`${BASE}/${path}?${qs}`, { signal: ctrl.signal, cache: "no-store" });
   } catch (e) {
     const status = (e as Error).name === "AbortError" ? "TIMEOUT" : "NETWORK_ERROR";
-    throw new GoogleApiError(api, status, (e as Error).message, null, explainGoogleError(api, status));
+    throw new ServiceError(api, status, (e as Error).message, null, explainServiceError(api, status));
   } finally {
     clearTimeout(t);
   }
@@ -89,7 +89,7 @@ async function call(api: GoogleApi, path: string, params: Record<string, string>
     } catch {
       /* not JSON */
     }
-    throw new GoogleApiError(api, status, message, res.status, explainGoogleError(api, status, message));
+    throw new ServiceError(api, status, message, res.status, explainServiceError(api, status, message));
   }
   const j = JSON.parse(text || "{}");
   return (j.results ?? []).map(normalizeGeoapify).filter(Boolean) as GeoapifyResult[];

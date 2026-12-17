@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
 import { analyzeText } from "@/lib/analyze";
 import { MAX_BYTES, ocr, sniffImageType } from "@/lib/ocr";
-import { serverKey } from "@/lib/google/client";
 import { badRequest, limited } from "@/lib/server/http";
 
 export const runtime = "nodejs";
@@ -41,7 +40,6 @@ export async function POST(req: Request) {
   return NextResponse.json({
     ...analysis,
     ocrMs,
-    googleKeyConfigured: !!serverKey(),
-    status: analysis.primary ? "OK" : analysis.googleErrors.length ? "GOOGLE_ERROR" : "NO_LOCATION_FOUND",
+    status: analysis.primary ? "OK" : analysis.serviceErrors.length ? "SERVICE_ERROR" : "NO_LOCATION_FOUND",
   });
 }

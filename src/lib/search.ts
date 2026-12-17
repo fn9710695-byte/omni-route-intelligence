@@ -1,36 +1,20 @@
 import "server-only";
 import { haversineM, type LatLng } from "@/lib/geo/basics";
-import { geocode, serverKey, textSearch } from "@/lib/google/client";
-import { GoogleApiError } from "@/lib/google/errors";
-import { delhiveryGeocode, delhiveryKey } from "@/lib/providers/delhivery";
+import { ServiceError } from "@/lib/errors";
 import { geoapifyKey, geoapifySearch } from "@/lib/providers/geoapify";
 import { locationiqKey, locationiqSearch } from "@/lib/providers/locationiq";
-import { mapplsGeocode, mapplsKey } from "@/lib/providers/mappls";
 import { nominatimEnabled, nominatimSearch } from "@/lib/providers/nominatim";
 import { olaGeocode, olaKey } from "@/lib/providers/olamaps";
 import { opencageGeocode, opencageKey } from "@/lib/providers/opencage";
 import { tomtomGeocode, tomtomKey } from "@/lib/providers/tomtom";
-import {
-  fromDelhivery,
-  fromGeoapify,
-  fromGeocoding,
-  fromLocationIq,
-  fromMappls,
-  fromNominatim,
-  fromOla,
-  fromOpenCage,
-  fromPlace,
-  fromTomTom,
-  nameAppearsIn,
-  type LocationResult,
-} from "@/lib/result";
+import { fromGeoapify, fromLocationIq, fromNominatim, fromOla, fromOpenCage, fromTomTom, type LocationResult } from "@/lib/result";
 
-export type ApiErr = ReturnType<GoogleApiError["toJSON"]>;
+export type ApiErr = ReturnType<ServiceError["toJSON"]>;
 
 export interface SearchOutcome {
   candidates: LocationResult[];
   errors: ApiErr[];
-  /** Plain-language notes, e.g. a Mappls match that came without coordinates. */
+  /** Plain-language notes, e.g. why a match was not placed. */
   notes: string[];
   steps: string[];
   /** Which services were asked. */
@@ -39,24 +23,21 @@ export interface SearchOutcome {
 
 export function configuredServices() {
   return {
-    delhivery: !!delhiveryKey(),
     ola: !!olaKey(),
     geoapify: !!geoapifyKey(),
     locationiq: !!locationiqKey(),
     tomtom: !!tomtomKey(),
     opencage: !!opencageKey(),
     nominatim: nominatimEnabled(),
-    mappls: !!mapplsKey(),
-    google: !!serverKey(),
   };
 }
 
 /**
- * Ask every configured service in parallel: Delhivery and Mappls first (India specialists),
- * Google Geocoding and Places as backup. Every answer is kept separately with its own
+ * Ask every configured keyed service in parallel (Ola Maps, TomTom, LocationIQ, OpenCage, Geoapify);
+ * Nominatim only if none found anything. Every answer is kept separately with its own
  * evidence. Nothing is averaged, and agreement is never treated as proof.
  */
-export async function searchAll(query: string, bias: LatLng | null, placeName: string | null): Promise<SearchOutcome> {
+export async function searchAll(query: string, bias: LatLng | null, _placeName: string | null = null): Promise<SearchOutcome> {
   const svc = configuredServices();
   const errors: ApiErr[] = [];
   const notes: string[] = [];
@@ -64,23 +45,11 @@ export async function searchAll(query: string, bias: LatLng | null, placeName: s
   const candidates: LocationResult[] = [];
   const asked: string[] = [];
   const keep = (e: unknown) => {
-    if (e instanceof GoogleApiError) errors.push(e.toJSON());
+    if (e instanceof ServiceError) errors.push(e.toJSON());
     else throw e;
   };
 
   const jobs: Array<Promise<void>> = [];
-  if (svc.delhivery) {
-    asked.push("Delhivery");
-    jobs.push(
-      delhiveryGeocode(query).then(
-        (d) => {
-          steps.push(d ? `Delhivery placed it${d.errorRadiusM != null ? ` (error radius ${Math.round(d.errorRadiusM)} m)` : ""}.` : "Delhivery found no match.");
-          if (d) candidates.push(fromDelhivery(d, query));
-        },
-        keep,
-      ),
-    );
-  }
   if (svc.ola) {
     asked.push("Ola Maps");
     jobs.push(
@@ -146,50 +115,6 @@ export async function searchAll(query: string, bias: LatLng | null, placeName: s
       ),
     );
   }
-  if (svc.mappls) {
-    asked.push("Mappls");
-    jobs.push(
-      mapplsGeocode(query).then(
-        (list) => {
-          const rs = list ?? [];
-          steps.push(`Mappls returned ${rs.length} match(es).`);
-          for (const m of rs) {
-            const r = fromMappls(m, query);
-            if (r) candidates.push(r);
-            else if (m.formattedAddress || m.eLoc) {
-              notes.push(
-                `Mappls matched “${m.formattedAddress ?? query}” at ${m.geocodeLevel ?? "an unknown"} level${m.eLoc ? ` (eLoc ${m.eLoc})` : ""}, but sent no coordinates for this key, so it isn't placed on the map. Ask Mappls support to include latitude/longitude in geocoding responses.`,
-              );
-            }
-          }
-        },
-        keep,
-      ),
-    );
-  }
-  if (svc.google) {
-    asked.push("Google");
-    jobs.push(
-      geocode(query).then(
-        (g) => {
-          steps.push(`Google Geocoding returned ${g.status}.`);
-          for (const r of g.results.slice(0, 3)) candidates.push(fromGeocoding(r, g.status, query));
-        },
-        keep,
-      ),
-      textSearch(query, bias).then(
-        (places) => {
-          steps.push(`Google Places returned ${places.length} result(s).`);
-          for (const p of places.slice(0, 3)) {
-            const matched = nameAppearsIn(p.displayName?.text, placeName ?? query);
-            const r = fromPlace(p, "Google Places text search", placeName || looksLikeName(query) ? matched : null);
-            if (r) candidates.push(r);
-          }
-        },
-        keep,
-      ),
-    );
-  }
   await Promise.all(jobs);
   // Nominatim's public server allows only light use, so it is asked only when nothing else found a match.
   if (svc.nominatim && !candidates.length) {
@@ -204,34 +129,26 @@ export async function searchAll(query: string, bias: LatLng | null, placeName: s
   }
   if (!asked.length) {
     errors.push(
-      new GoogleApiError(
+      new ServiceError(
         "geocoding",
         "MISSING_KEY",
         "No geocoding service is configured",
         null,
-        "Add at least one key: OLA_MAPS_API_KEY, LOCATIONIQ_API_KEY, GEOAPIFY_API_KEY, TOMTOM_API_KEY, OPENCAGE_API_KEY, DELHIVERY_MAPS_API_KEY, MAPPLS_ACCESS_TOKEN or GOOGLE_MAPS_API_KEY (Render → Environment), then redeploy.",
+        "Add at least one of OLA_MAPS_API_KEY, LOCATIONIQ_API_KEY, GEOAPIFY_API_KEY, TOMTOM_API_KEY or OPENCAGE_API_KEY (or NOMINATIM_ENABLED=1) in Render → Environment, then redeploy.",
       ).toJSON(),
     );
   }
   return { candidates: rankCandidates(candidates), errors, notes, steps, asked };
 }
 
-function looksLikeName(q: string) {
-  return /^[A-Za-z][A-Za-z&'. -]{2,40}\s/.test(q) && !/^\d/.test(q);
-}
-
 const EVIDENCE_RANK = { strong: 0, moderate: 1, weak: 2 } as const;
 const SOURCE_RANK: Record<string, number> = {
-  google_places: 0, // a named business that matched is the most specific thing a search can return
-  delhivery: 1,
-  ola_maps: 2,
-  mappls: 3,
-  geoapify: 4,
-  tomtom: 5,
-  locationiq: 6,
-  opencage: 7,
-  nominatim: 8,
-  google_geocoding: 9,
+  ola_maps: 0, // built on Indian address and place data
+  tomtom: 1, // point addresses for many Indian cities
+  geoapify: 2,
+  locationiq: 3,
+  opencage: 4,
+  nominatim: 5,
 };
 
 /**

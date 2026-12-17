@@ -7,7 +7,7 @@ import "server-only";
 //     display_place?, display_address?, address: { house_number, road, suburb, city, state, postcode, ... } }
 // Errors: { error } with 401 "Invalid key", 404 "Unable to geocode" (no match), 429 "Rate Limited Second/Minute/Day".
 // Free plan: 5,000 requests a day, 2 a second; commercial use needs a visible link to LocationIQ.
-import { GoogleApiError, explainGoogleError, type GoogleApi } from "@/lib/google/errors";
+import { ServiceError, explainServiceError, type ServiceApi } from "@/lib/errors";
 
 const TIMEOUT_MS = 8000;
 
@@ -61,7 +61,7 @@ export function normalizeLocationIq(r: Record<string, any>): LocationIqResult | 
   };
 }
 
-async function call(api: GoogleApi, url: string, params: Record<string, string>): Promise<LocationIqResult[] | null> {
+async function call(api: ServiceApi, url: string, params: Record<string, string>): Promise<LocationIqResult[] | null> {
   const key = locationiqKey();
   if (!key) return null;
   const qs = new URLSearchParams({ ...params, key, format: "json", "accept-language": "en" });
@@ -72,7 +72,7 @@ async function call(api: GoogleApi, url: string, params: Record<string, string>)
     res = await fetch(`${url}?${qs}`, { signal: ctrl.signal, cache: "no-store" });
   } catch (e) {
     const status = (e as Error).name === "AbortError" ? "TIMEOUT" : "NETWORK_ERROR";
-    throw new GoogleApiError(api, status, (e as Error).message, null, explainGoogleError(api, status));
+    throw new ServiceError(api, status, (e as Error).message, null, explainServiceError(api, status));
   } finally {
     clearTimeout(t);
   }
@@ -88,7 +88,7 @@ async function call(api: GoogleApi, url: string, params: Record<string, string>)
     const status = `HTTP_${res.status}`;
     // Never echo the URL: it carries the key.
     const message = typeof body?.error === "string" ? body.error : text.slice(0, 200);
-    throw new GoogleApiError(api, status, message, res.status, explainGoogleError(api, status, message));
+    throw new ServiceError(api, status, message, res.status, explainServiceError(api, status, message));
   }
   const list = Array.isArray(body) ? body : body ? [body] : [];
   return list.map(normalizeLocationIq).filter(Boolean) as LocationIqResult[];

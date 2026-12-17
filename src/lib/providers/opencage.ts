@@ -6,7 +6,7 @@ import "server-only";
 //        components: { _type, house_number, road, suburb, city, state, postcode, country } }] }
 // confidence describes the size of the matched area, not correctness, so it is shown but never treated as proof.
 // Errors: 401/403 key, 402 daily quota used up, 429 rate (free trial: 2,500 a day, 1 a second, testing only).
-import { GoogleApiError, explainGoogleError, type GoogleApi } from "@/lib/google/errors";
+import { ServiceError, explainServiceError, type ServiceApi } from "@/lib/errors";
 
 const URL_BASE = "https://api.opencagedata.com/geocode/v1/json";
 const TIMEOUT_MS = 8000;
@@ -54,7 +54,7 @@ export function normalizeOpenCage(r: Record<string, any>): OpenCageResult | null
   };
 }
 
-async function call(api: GoogleApi, params: Record<string, string>): Promise<OpenCageResult[] | null> {
+async function call(api: ServiceApi, params: Record<string, string>): Promise<OpenCageResult[] | null> {
   const key = opencageKey();
   if (!key) return null;
   const qs = new URLSearchParams({ ...params, key, no_annotations: "1", language: "en" });
@@ -65,7 +65,7 @@ async function call(api: GoogleApi, params: Record<string, string>): Promise<Ope
     res = await fetch(`${URL_BASE}?${qs}`, { signal: ctrl.signal, cache: "no-store" });
   } catch (e) {
     const status = (e as Error).name === "AbortError" ? "TIMEOUT" : "NETWORK_ERROR";
-    throw new GoogleApiError(api, status, (e as Error).message, null, explainGoogleError(api, status));
+    throw new ServiceError(api, status, (e as Error).message, null, explainServiceError(api, status));
   } finally {
     clearTimeout(t);
   }
@@ -80,7 +80,7 @@ async function call(api: GoogleApi, params: Record<string, string>): Promise<Ope
     const status = `HTTP_${res.status}`;
     // Never echo the URL: it carries the key.
     const message = String(body?.status?.message ?? text.slice(0, 200));
-    throw new GoogleApiError(api, status, message, res.status, explainGoogleError(api, status, message));
+    throw new ServiceError(api, status, message, res.status, explainServiceError(api, status, message));
   }
   return ((body?.results ?? []) as any[]).map(normalizeOpenCage).filter(Boolean) as OpenCageResult[];
 }

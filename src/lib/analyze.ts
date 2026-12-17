@@ -4,8 +4,8 @@ import { parseCoordinates, type ParsedCoordinate } from "@/lib/geo/coords";
 import { decodeDigipin, formatDigipin } from "@/lib/geo/digipin";
 import * as plus from "@/lib/geo/pluscode";
 import { buildQueries, extractFromText, type Extracted } from "@/lib/extract";
-import { expandGoogleShortLink } from "@/lib/google/client";
-import { GoogleApiError } from "@/lib/google/errors";
+import { expandMapShortLink } from "@/lib/geo/links";
+import { ServiceError } from "@/lib/errors";
 import { PRECISION_TEXT, SOURCE_LABEL, withDigipin, type LocationResult } from "@/lib/result";
 import { reverseChain } from "@/lib/reverse";
 import { searchAll, type ApiErr } from "@/lib/search";
@@ -22,7 +22,7 @@ export interface Analysis {
   steps: string[];
   warnings: string[];
   notes: string[];
-  googleErrors: ApiErr[];
+  serviceErrors: ApiErr[];
 }
 
 const FORMAT_TEXT: Record<ParsedCoordinate["format"], string> = {
@@ -35,9 +35,9 @@ const FORMAT_TEXT: Record<ParsedCoordinate["format"], string> = {
 };
 
 /** Geoapify's reverse result in the shape the rest of the pipeline uses. */
-export { geoapifyAsGoogle } from "@/lib/reverse";
+export { geoapifyAsAddress } from "@/lib/reverse";
 
-/** Add the nearest address to an exact point: Delhivery, Ola Maps, Geoapify, LocationIQ, then Google, whichever are configured. Optional; the point stands without it. */
+/** Add the nearest address to an exact point: Ola Maps, Geoapify, TomTom, LocationIQ, OpenCage, then Nominatim, whichever are configured. Optional; the point stands without it. */
 async function addressFor(p: LatLng, errors: ApiErr[], steps: string[]) {
   const tries = reverseChain(p.lat, p.lng);
   for (const [name, run] of tries) {
@@ -48,7 +48,7 @@ async function addressFor(p: LatLng, errors: ApiErr[], steps: string[]) {
         return { ...rev, by: name };
       }
     } catch (e) {
-      if (e instanceof GoogleApiError) errors.push(e.toJSON());
+      if (e instanceof ServiceError) errors.push(e.toJSON());
       else throw e;
     }
   }
@@ -61,14 +61,14 @@ export async function analyzeText(ocrText: string, bias: LatLng | null, kind: "s
   const steps: string[] = [];
   const warnings: string[] = [];
   const notes: string[] = [];
-  const googleErrors: ApiErr[] = [];
+  const serviceErrors: ApiErr[] = [];
   const extracted = extractFromText(ocrText);
   const where = kind === "screenshot" ? "visible in the screenshot" : "in the text you entered";
 
   // 1) Expand any short Google Maps links; their full form carries the pin.
   let coords = [...extracted.coordinates];
   for (const link of extracted.shortMapLinks.slice(0, 2)) {
-    const full = await expandGoogleShortLink(link).catch(() => null);
+    const full = await expandMapShortLink(link).catch(() => null);
     if (full) {
       const found = parseCoordinates(full);
       steps.push(found.length ? `Opened the short link ${link} and found coordinates in it.` : `Opened the short link ${link}, but it had no coordinates.`);
@@ -97,7 +97,7 @@ export async function analyzeText(ocrText: string, bias: LatLng | null, kind: "s
     const others = coords.slice(1).filter((c) => haversineM(c.location, best.location) > 30);
     if (others.length) warnings.push(`There are ${others.length + 1} different coordinate sets. Check which one is right.`);
 
-    const rev = await addressFor(best.location, googleErrors, steps);
+    const rev = await addressFor(best.location, serviceErrors, steps);
     const top = rev?.results[0];
     if (top && extracted.postalCodes.length) {
       const pin = top.address_components.find((c) => c.types.includes("postal_code"))?.long_name;
@@ -116,13 +116,13 @@ export async function analyzeText(ocrText: string, bias: LatLng | null, kind: "s
       precision: PRECISION_TEXT.SCREENSHOT,
       types: top?.types ?? [],
       addressComponents: (top?.address_components ?? []).map((c) => ({ long: c.long_name, short: c.short_name, types: c.types })),
-      googleStatus: rev?.status ?? null,
+      serviceStatus: rev?.status ?? null,
       partialMatch: false,
       evidence,
       explanation: top ? [...explanation, `The address shown is ${rev!.by}'s nearest address to these coordinates.`] : explanation,
       readFrom: best.sourceText,
     });
-    return { ocrText, extracted, queries: [], primary, alternatives: [], steps: [`Found ${FORMAT_TEXT[best.format]}.`, ...steps], warnings, notes, googleErrors };
+    return { ocrText, extracted, queries: [], primary, alternatives: [], steps: [`Found ${FORMAT_TEXT[best.format]}.`, ...steps], warnings, notes, serviceErrors };
   }
 
   // 3) India Post DIGIPIN: decoded exactly, no service needed.
@@ -130,7 +130,7 @@ export async function analyzeText(ocrText: string, bias: LatLng | null, kind: "s
     const code = extracted.digipins[0];
     const d = decodeDigipin(code);
     steps.push(`Found the DIGIPIN ${formatDigipin(code)} and decoded it.`);
-    const rev = await addressFor(d.center, googleErrors, steps);
+    const rev = await addressFor(d.center, serviceErrors, steps);
     const top = rev?.results[0];
     if (extracted.digipins.length > 1) warnings.push(`There are ${extracted.digipins.length} DIGIPINs. The first one is used.`);
     const primary = withDigipin({
@@ -143,7 +143,7 @@ export async function analyzeText(ocrText: string, bias: LatLng | null, kind: "s
       precision: PRECISION_TEXT.DIGIPIN,
       types: top?.types ?? [],
       addressComponents: (top?.address_components ?? []).map((c) => ({ long: c.long_name, short: c.short_name, types: c.types })),
-      googleStatus: rev?.status ?? null,
+      serviceStatus: rev?.status ?? null,
       partialMatch: false,
       evidence: "strong",
       explanation: [
@@ -152,7 +152,7 @@ export async function analyzeText(ocrText: string, bias: LatLng | null, kind: "s
       ],
       readFrom: formatDigipin(code),
     });
-    return { ocrText, extracted, queries: [], primary, alternatives: [], steps, warnings, notes, googleErrors };
+    return { ocrText, extracted, queries: [], primary, alternatives: [], steps, warnings, notes, serviceErrors };
   }
 
   // 4) Short Plus Code + a town name: decode against the town's location.
@@ -178,7 +178,7 @@ export async function analyzeText(ocrText: string, bias: LatLng | null, kind: "s
           precision: PRECISION_TEXT.SCREENSHOT,
           types: [],
           addressComponents: [],
-          googleStatus: null,
+          serviceStatus: null,
           partialMatch: false,
           evidence: "strong",
           explanation: [
@@ -187,10 +187,10 @@ export async function analyzeText(ocrText: string, bias: LatLng | null, kind: "s
           ],
           readFrom: code,
         });
-        return { ocrText, extracted, queries: [], primary, alternatives: [], steps, warnings, notes, googleErrors };
+        return { ocrText, extracted, queries: [], primary, alternatives: [], steps, warnings, notes, serviceErrors };
       }
     } catch (e) {
-      if (e instanceof GoogleApiError) googleErrors.push(e.toJSON());
+      if (e instanceof ServiceError) serviceErrors.push(e.toJSON());
       else throw e;
     }
   }
@@ -203,7 +203,7 @@ export async function analyzeText(ocrText: string, bias: LatLng | null, kind: "s
         "This looks like a map or location screen, but it shows no address, coordinates or link. The exact pin position can't be read from the picture. Search the address by hand, or ask the sender for a location link.",
       );
     }
-    return { ocrText, extracted, queries, primary: null, alternatives: [], steps: ["No address, coordinates, link or place name could be read."], warnings, notes, googleErrors };
+    return { ocrText, extracted, queries, primary: null, alternatives: [], steps: ["No address, coordinates, link or place name could be read."], warnings, notes, serviceErrors };
   }
 
   let s = await searchAll(queries[0], bias, extracted.placeName);
@@ -213,7 +213,7 @@ export async function analyzeText(ocrText: string, bias: LatLng | null, kind: "s
     steps.push(`Nothing found, so searched again for “${queries[1]}”.`, ...s2.steps);
     s = { ...s2, errors: [...s.errors, ...s2.errors], notes: [...s.notes, ...s2.notes] };
   }
-  googleErrors.push(...s.errors);
+  serviceErrors.push(...s.errors);
   notes.push(...s.notes);
 
   const primary = s.candidates[0] ?? null;
@@ -224,5 +224,5 @@ export async function analyzeText(ocrText: string, bias: LatLng | null, kind: "s
     }
     primary.explanation.unshift("Found by searching with text read from the screenshot.");
   }
-  return { ocrText, extracted, queries, primary, alternatives: s.candidates.slice(1, 6), steps, warnings, notes, googleErrors };
+  return { ocrText, extracted, queries, primary, alternatives: s.candidates.slice(1, 6), steps, warnings, notes, serviceErrors };
 }

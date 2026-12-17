@@ -1,9 +1,9 @@
 import "server-only";
 import { NextResponse } from "next/server";
-import { GoogleApiError } from "@/lib/google/errors";
+import { ServiceError } from "@/lib/errors";
 
 // Per-IP fixed-window limiter. In-memory, so each server instance counts separately;
-// it stops runaway loops and casual abuse. Google-side quotas are the hard cap.
+// it stops runaway loops and casual abuse. Each service's own quota is the hard cap.
 const windows = new Map<string, { start: number; count: number }>();
 
 export function limited(req: Request, route: string, perMinute: number): NextResponse | null {
@@ -26,11 +26,11 @@ export function badRequest(message: string) {
   return NextResponse.json({ error: message, code: "INVALID_INPUT" }, { status: 400 });
 }
 
-/** A Google error becomes a clear JSON error, never a fake success. */
-export function googleFailure(e: unknown) {
-  if (e instanceof GoogleApiError) {
-    const status = e.status === "MISSING_KEY" ? 503 : e.status === "OVER_QUERY_LIMIT" || e.status === "RESOURCE_EXHAUSTED" ? 429 : 502;
-    return NextResponse.json({ error: e.hint, code: e.status, google: e.toJSON() }, { status });
+/** A service error becomes a clear JSON error, never a fake success. */
+export function serviceFailure(e: unknown) {
+  if (e instanceof ServiceError) {
+    const status = e.status === "MISSING_KEY" ? 503 : e.status === "HTTP_429" || e.status === "HTTP_402" ? 429 : 502;
+    return NextResponse.json({ error: e.hint, code: e.status, service: e.toJSON() }, { status });
   }
   console.error(e);
   return NextResponse.json({ error: "Something went wrong on the server. Try again.", code: "SERVER_ERROR" }, { status: 500 });

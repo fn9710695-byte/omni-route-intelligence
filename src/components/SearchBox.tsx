@@ -7,7 +7,7 @@ interface Suggestion {
   placeId: string;
   main: string;
   secondary: string;
-  /** Delhivery suggestions already carry their point. */
+  /** Suggestions carry their point. */
   location?: { lat: number; lng: number } | null;
   type?: string;
 }
@@ -74,29 +74,28 @@ export const SearchBox = forwardRef<SearchHandle, Props>(function SearchBox({ bu
     skip.current = true;
     setText(label);
     setItems([]);
-    // A Delhivery suggestion without a point: look the text up instead.
-    if (/^(dl|ol|ga|lq|tt):/.test(s.placeId) && !s.location) {
+    // A suggestion without a point: look the text up instead.
+    // A suggestion without a point: look the text up instead.
+    if (!s.location) {
       onSearch(label);
       return;
     }
+    const loc = s.location;
     onBusy(true);
     try {
-      const r = s.location
-        ? await postJson<{ result: LocationResult | null }>("/api/places-search", {
-              action: "pick",
-              main: s.main,
-              secondary: s.secondary,
-              type: s.type,
-              provider: ({ dl: "Delhivery", ol: "Ola Maps", ga: "Geoapify", lq: "LocationIQ", tt: "TomTom" } as Record<string, string>)[s.placeId.slice(0, 2)] ?? "Delhivery",
-              lat: s.location.lat,
-              lng: s.location.lng,
-            })
-        : await postJson<{ result: LocationResult | null }>("/api/places-search", { action: "details", placeId: s.placeId, sessionToken: session.current });
+      const r = await postJson<{ result: LocationResult | null }>("/api/places-search", {
+        action: "pick",
+        main: s.main,
+        secondary: s.secondary,
+        type: s.type,
+        provider: ({ ol: "Ola Maps", ga: "Geoapify", lq: "LocationIQ", tt: "TomTom" } as Record<string, string>)[s.placeId.slice(0, 2)] ?? "Geoapify",
+        lat: loc.lat,
+        lng: loc.lng,
+      });
       onPicked(r.result, label);
     } catch (e) {
       onPicked(null, label, e);
     } finally {
-      session.current = crypto.randomUUID(); // a details call ends the autocomplete session
       onBusy(false);
     }
   }

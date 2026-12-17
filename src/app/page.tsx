@@ -8,7 +8,7 @@ import { SearchBox, type SearchHandle } from "@/components/SearchBox";
 import { UploadBox, type UploadHandle } from "@/components/UploadBox";
 import type { LatLng } from "@/lib/geo/basics";
 import { encodeDigipin } from "@/lib/geo/digipin";
-import { postJson, type GoogleErr, type LocationResult, type Outcome } from "@/lib/client/types";
+import { postJson, type ServiceErr, type LocationResult, type Outcome } from "@/lib/client/types";
 
 const MapPanel = dynamic(() => import("@/components/MapPanel").then((m) => m.MapPanel), { ssr: false });
 
@@ -19,30 +19,30 @@ export default function Home() {
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<string | null>(null);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
-  const [error, setError] = useState<{ msg: string; google?: GoogleErr } | null>(null);
+  const [error, setError] = useState<{ msg: string; service?: ServiceErr } | null>(null);
   const searchRef = useRef<SearchHandle>(null);
   const uploadRef = useRef<UploadHandle>(null);
 
   const fail = (e: unknown) => {
-    const err = e as Error & { google?: GoogleErr };
-    setError({ msg: navigator.onLine ? err.message : "You're offline. Reconnect and try again.", google: err.google });
+    const err = e as Error & { service?: ServiceErr };
+    setError({ msg: navigator.onLine ? err.message : "You're offline. Reconnect and try again.", service: err.service });
   };
 
   async function search(text: string) {
     setBusy(true);
     setError(null);
-    setProgress("Searching Google Maps…");
+    setProgress("Searching TomTom, LocationIQ, OpenCage and Geoapify…");
     try {
       const r = await postJson<{
         primary: LocationResult | null;
         alternatives: LocationResult[];
-        googleErrors: GoogleErr[];
+        serviceErrors: ServiceErr[];
         notes: string[];
         warnings: string[];
         steps: string[];
         status: string;
       }>("/api/geocode", { address: text });
-      setOutcome({ kind: "search", label: text, primary: r.primary, alternatives: r.alternatives, googleErrors: r.googleErrors, notes: [...r.warnings, ...r.notes], status: r.status });
+      setOutcome({ kind: "search", label: text, primary: r.primary, alternatives: r.alternatives, serviceErrors: r.serviceErrors, notes: [...r.warnings, ...r.notes], status: r.status });
     } catch (e) {
       setOutcome(null);
       fail(e);
@@ -57,7 +57,7 @@ export default function Home() {
     setError(null);
     setOutcome(null);
     setProgress("Reading text from the screenshot…");
-    const slow = setTimeout(() => setProgress("Searching Google Maps with what was found…"), 2500);
+    const slow = setTimeout(() => setProgress("Looking up what was found…"), 2500);
     try {
       const form = new FormData();
       form.append("image", file);
@@ -69,7 +69,7 @@ export default function Home() {
         label: file.name,
         primary: j.primary,
         alternatives: j.alternatives ?? [],
-        googleErrors: j.googleErrors ?? [],
+        serviceErrors: j.serviceErrors ?? [],
         notes: j.notes ?? [],
         status: j.status,
         screenshot: {
@@ -103,7 +103,7 @@ export default function Home() {
               resultType: "MANUAL",
               precision: "Set by hand on the map",
               evidence: "weak",
-              googleStatus: null,
+              serviceStatus: null,
               placeId: null,
               name: null,
               partialMatch: false,
@@ -122,7 +122,7 @@ export default function Home() {
       const top = r.results[0];
       setOutcome((o) =>
         o?.primary && o.primary.source === "manual_adjustment" && o.primary.location.lat === p.lat && o.primary.location.lng === p.lng
-          ? { ...o, primary: { ...o.primary, formattedAddress: top?.formattedAddress ?? null, addressComponents: top?.addressComponents ?? [], googleStatus: r.status } }
+          ? { ...o, primary: { ...o.primary, formattedAddress: top?.formattedAddress ?? null, addressComponents: top?.addressComponents ?? [], serviceStatus: r.status } }
           : o,
       );
     } catch {
@@ -173,7 +173,7 @@ export default function Home() {
                 if (err) {
                   setOutcome(null);
                   fail(err);
-                } else setOutcome({ kind: "suggestion", label, primary: r, alternatives: [], googleErrors: [], status: r ? "OK" : "ZERO_RESULTS" });
+                } else setOutcome({ kind: "suggestion", label, primary: r, alternatives: [], serviceErrors: [], status: r ? "OK" : "ZERO_RESULTS" });
               }}
             />
           </div>
@@ -189,9 +189,9 @@ export default function Home() {
 
           {error && (
             <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm">
-              <p className="font-semibold text-red-800">{error.google ? `${error.google.apiLabel}: ${error.google.status}` : "Something went wrong"}</p>
+              <p className="font-semibold text-red-800">{error.service ? `${error.service.apiLabel}: ${error.service.status}` : "Something went wrong"}</p>
               <p className="mt-1 text-neutral-800">{error.msg}</p>
-              {error.google?.message && <p className="mt-1 text-red-700">{error.google.message}</p>}
+              {error.service?.message && <p className="mt-1 text-red-700">{error.service.message}</p>}
               <a href="/diagnostics" className="mt-2 inline-block font-semibold text-omni underline">
                 Run API diagnostics
               </a>

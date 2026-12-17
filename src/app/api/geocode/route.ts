@@ -13,7 +13,7 @@ const Body = z.object({
 /**
  * Address → coordinates.
  * Typed coordinates, map links, Plus Codes and DIGIPINs are decoded exactly.
- * Anything else goes to every configured service (Delhivery, Mappls, Google) in parallel;
+ * Anything else goes to every configured service (TomTom, LocationIQ, OpenCage, Geoapify) in parallel;
  * each answer is listed with its own evidence. Nothing is averaged.
  */
 export async function POST(req: Request) {
@@ -25,16 +25,16 @@ export async function POST(req: Request) {
   const a = await analyzeText(address, bias ?? null, "text");
 
   // Every service failed and nothing exact was found: report the errors, never an empty success.
-  if (!a.primary && a.googleErrors.length && !a.notes.length) {
-    const first = a.googleErrors[0];
+  if (!a.primary && a.serviceErrors.length && !a.notes.length) {
+    const first = a.serviceErrors[0];
     const status = first.status === "MISSING_KEY" ? 503 : 502;
-    return NextResponse.json({ error: first.hint, code: first.status, google: first, googleErrors: a.googleErrors }, { status });
+    return NextResponse.json({ error: first.hint, code: first.status, service: first, serviceErrors: a.serviceErrors }, { status });
   }
   return NextResponse.json({
     query: address,
     primary: a.primary,
     alternatives: a.alternatives,
-    googleErrors: a.googleErrors,
+    serviceErrors: a.serviceErrors,
     notes: a.notes,
     warnings: a.warnings,
     steps: a.steps,
